@@ -66,6 +66,14 @@
         >
           <el-icon><Plus /></el-icon>分类
         </span>
+        <span
+          v-if="active && active.entry.canEdit && active.entry.memo"
+          class="tabs-tool-btn"
+          title="按默认模板重置分类与物品"
+          @click="resetToDefault(active.entry)"
+        >
+          <el-icon><Refresh /></el-icon>重置
+        </span>
       </div>
 
       <!-- ========== 当前分区 ========== -->
@@ -78,6 +86,7 @@
         <div v-if="!active.entry.memo" class="empty-slot">
           <div class="es-icon">📦</div>
           <div class="es-text">{{ active.entry.name }}还没开始收拾</div>
+          <div v-if="active.entry.canEdit" class="es-sub">点开始会直接带上默认分类与常用物品</div>
           <span v-if="active.entry.canEdit" class="es-btn" @click="startSlot(active.entry)">开始</span>
         </div>
 
@@ -193,7 +202,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from 'vuex'
-import { ArrowLeft, ArrowRight, EditPen, Edit, Delete, Plus } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, EditPen, Edit, Delete, Plus, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fetchTripApi } from '@/api/travelTrip'
 import { createMemoApi, sendMemoOpsApi } from '@/api/travelMemo'
@@ -427,6 +436,50 @@ async function loadDefault(entry) {
   const ops = [{ op: 'memo.categories', categories }, ...items.map(item => ({ op: 'item.add', item }))]
   const ok = await commit(entry, ops)
   if (ok) ElMessage.success('已载入默认清单')
+}
+
+/**
+ * 按默认模板重置：把这份清单的分类与物品换成最新的默认清单
+ * 不是"载入"而是"重置"—— 现有分类、物品、数量、勾选状态都会被替换掉，所以要走二次确认。
+ * 用在"出行是几天前建的，默认清单后来改过了"这种场景。
+ */
+async function resetToDefault(entry) {
+  const memo = entry.memo
+  if (!memo) return
+  const empty = isEmptyMemo(entry)
+
+  if (!empty) {
+    try {
+      await ElMessageBox.confirm(
+        `会用默认清单替换「${entry.name}」现在的分类与物品，已有的物品、数量、勾选都会丢掉。`,
+        '按默认模板重置',
+        { confirmButtonText: '重置', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
+
+  const tpl = isBabySlot(entry)
+    ? createBabyMemoTemplate()
+    : createDefaultMemoTemplate(entry.kind === 'public' ? 'public' : 'personal')
+  const categories = JSON.parse(JSON.stringify(tpl.categories))
+  const items = JSON.parse(JSON.stringify(tpl.items))
+
+  // 走差分 ops：删掉现有物品 → 换分类结构 → 加默认物品（跟详情页"加载模板"一个路数）
+  const ops = [
+    ...(memo.items || []).map(it => ({ op: 'item.delete', id: it.id })),
+    { op: 'memo.categories', categories },
+    ...items.map(item => ({ op: 'item.add', item }))
+  ]
+
+  memo.categories = categories
+  memo.items = items
+  const first = categories[0]?.id
+  expandedCats.value = first ? [first] : []
+
+  const ok = await commit(entry, ops)
+  if (ok) ElMessage.success(`已换成默认清单（${categories.length} 类 / ${items.length} 项）`)
 }
 
 async function sendOps(memo, ops) {
@@ -918,6 +971,30 @@ $text-muted: #94a3b8;
   &:hover { background: rgba(99, 102, 241, 0.16); }
 }
 
+// 按默认模板重置（次级操作，别跟"新增分类"抢注意力）
+.tabs-tool-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: $text-secondary;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+
+  &:hover {
+    color: $brand;
+    border-color: $brand;
+    background: rgba(99, 102, 241, 0.06);
+  }
+}
+
 .tab {
   flex: none;
   display: inline-flex;
@@ -980,6 +1057,11 @@ $text-muted: #94a3b8;
     margin-top: 8px;
     font-size: 13px;
     color: $text-secondary;
+  }
+  .es-sub {
+    margin-top: 6px;
+    font-size: 12px;
+    color: $text-muted;
   }
   .es-btn {
     display: inline-block;

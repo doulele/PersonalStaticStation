@@ -2,6 +2,7 @@
   <el-dialog
     :model-value="visible"
     :title="isEdit ? '编辑物品' : '添加新物品'"
+    class="tm-dialog"
     width="420px"
     :close-on-click-modal="false"
     destroy-on-close

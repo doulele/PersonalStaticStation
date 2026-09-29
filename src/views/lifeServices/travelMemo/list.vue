@@ -73,6 +73,9 @@
                     <el-dropdown-item command="edit">
                       <el-icon><EditPen /></el-icon>编辑
                     </el-dropdown-item>
+                    <el-dropdown-item command="copy">
+                      <el-icon><CopyDocument /></el-icon>创建相同出行
+                    </el-dropdown-item>
                     <el-dropdown-item v-if="canDeleteTrip(trip)" command="delete" divided>
                       <el-icon><Delete /></el-icon>删除
                     </el-dropdown-item>
@@ -181,9 +184,10 @@
 
     <!-- 新建 / 编辑出行（同一个弹窗，编辑由卡片上的操作唤起） -->
     <TripCreateDialog
-      :visible="showTripDialog || !!editTrip"
+      :visible="showTripDialog || !!editTrip || showCopyDialog"
       :families="families"
       :trip="editTrip"
+      :prefill="copyPrefill"
       :can-edit-members="!!editTrip?.canEditTrip"
       @close="closeTripDialog"
       @created="onTripCreated"
@@ -196,7 +200,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from 'vuex'
-import { ArrowLeft, ArrowRight, Plus, Delete, Upload, MoreFilled, View, EditPen } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Plus, Delete, Upload, MoreFilled, View, EditPen, CopyDocument } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DuplicateTitleDialog from './components/DuplicateTitleDialog.vue'
 import TripCreateDialog from './components/TripCreateDialog.vue'
@@ -217,7 +221,7 @@ import {
   deleteMemoApi
 } from '@/api/travelMemo'
 import { fetchMyFamilies } from '@/api/familyMeeting'
-import { fetchTripListApi, deleteTripApi } from '@/api/travelTrip'
+import { fetchTripListApi, fetchTripApi, deleteTripApi } from '@/api/travelTrip'
 
 const router = useRouter()
 const store = useStore()
@@ -248,6 +252,8 @@ const showDuplicateDialog = ref(false)
 const duplicateConflict = ref(null)
 const showTripDialog = ref(false)
 const editTrip = ref(null)
+const showCopyDialog = ref(false)
+const copyPrefill = ref(null)
 
 const unsyncedDraft = computed(() => isUnsyncedDraft(draftMemo.value))
 const hasFamily = computed(() => families.value.length > 0)
@@ -400,13 +406,68 @@ function onTripCreated(trip) {
 function closeTripDialog() {
   showTripDialog.value = false
   editTrip.value = null
+  showCopyDialog.value = false
+  copyPrefill.value = null
 }
 
-/** 卡片右上角的下拉：详情 / 编辑 / 删除 */
+/** 卡片右上角的下拉：详情 / 编辑 / 创建相同出行 / 删除 */
 function onTripCommand(cmd, trip) {
   if (cmd === 'detail') openTrip(trip)
   else if (cmd === 'edit') editTrip.value = trip
+  else if (cmd === 'copy') copyTrip(trip)
   else if (cmd === 'delete') removeTrip(trip)
+}
+
+/**
+ * 创建相同出行：把这次出行的分类与物品抄一份到新出行里
+ * 抄的是"结构"，不是状态 —— 所有物品一律归零成未带，否则新出行一建出来就是"已备齐"
+ */
+async function copyTrip(trip) {
+  try {
+    const res = await fetchTripApi(trip.id)
+    if (!res.success || !res.data) {
+      ElMessage.error(res.error || '读取出行失败')
+      return
+    }
+    const entries = res.data.entries || []
+    const mine = entries.find(e => e.isMe && e.memo)
+    const pub = entries.find(e => e.kind === 'public' && e.memo)
+
+    const virtualTemplates = {}
+    entries.filter(e => e.kind === 'virtual' && e.memo).forEach((e) => {
+      virtualTemplates[e.ownerId] = stripChecked(e.memo)
+    })
+
+    copyPrefill.value = {
+      name: `${trip.name || '出行'} 副本`,
+      destination: trip.destination || '',
+      // 日期不继承：复制是为了下一次出门，留着旧日期只会误导
+      tripDate: '',
+      familyId: trip.familyId || '',
+      memberScope: trip.memberScope,
+      withPublic: trip.withPublic,
+      virtualMembers: trip.virtualMembers || [],
+      virtualTemplates,
+      myTemplate: mine ? stripChecked(mine.memo) : null,
+      publicTemplate: pub ? stripChecked(pub.memo) : null
+    }
+    showCopyDialog.value = true
+  } catch {
+    ElMessage.error('读取出行失败，请检查网络')
+  }
+}
+
+/** 分类 + 物品照抄，选中状态与"谁勾的"清空 */
+function stripChecked(memo) {
+  return {
+    categories: JSON.parse(JSON.stringify(memo.categories || [])),
+    items: JSON.parse(JSON.stringify(memo.items || [])).map(it => ({
+      ...it,
+      checked: false,
+      checkedBy: '',
+      checkedAt: ''
+    }))
+  }
 }
 
 function onTripUpdated() {

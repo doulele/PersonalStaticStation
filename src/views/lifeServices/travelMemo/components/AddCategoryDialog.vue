@@ -2,6 +2,7 @@
   <el-dialog
     :model-value="visible"
     title="新增分类"
+    class="tm-dialog"
     width="400px"
     :close-on-click-modal="false"
     destroy-on-close

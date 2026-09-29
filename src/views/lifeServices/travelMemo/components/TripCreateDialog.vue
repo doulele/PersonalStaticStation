@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="visible"
     :title="isEdit ? '编辑出行' : '新建出行'"
-    class="tm-trip-dialog"
+    class="tm-dialog tm-trip-dialog"
     width="420px"
     :close-on-click-modal="false"
     destroy-on-close
@@ -87,7 +87,13 @@ const props = defineProps({
   /** 传了 trip 就是编辑模式（列表卡片上的「编辑」用） */
   trip: { type: Object, default: null },
   /** 只有创建者能改虚拟成员名单；编辑模式由调用方按 canEditTrip 传进来 */
-  canEditMembers: { type: Boolean, default: true }
+  canEditMembers: { type: Boolean, default: true },
+  /**
+   * 复制出行时的新建预填（列表卡片的「创建相同出行」用）
+   * { name, destination, tripDate, memberScope, withPublic, virtualMembers, virtualTemplates,
+   *   myTemplate, publicTemplate } —— 模板里的 checked 已归零
+   */
+  prefill: { type: Object, default: null }
 })
 
 const emit = defineEmits(['close', 'created', 'updated'])
@@ -123,11 +129,32 @@ function editFormOf(trip) {
   }
 }
 
+/** 复制出行：拿源出行的结构当初始值，虚拟成员各自带着自己那份模板 */
+function formFromPrefill(p) {
+  return {
+    name: p.name || '',
+    destination: p.destination || '',
+    tripDate: p.tripDate || '',
+    familyId: p.familyId || props.families[0]?.familyId || '',
+    memberScope: p.memberScope === 'me' ? 'me' : 'all',
+    withPublic: p.withPublic !== false,
+    virtualMembers: (p.virtualMembers || []).map(v => ({
+      id: v.id,
+      name: v.name,
+      emoji: v.emoji,
+      useBabyTemplate: !!v.useBabyTemplate,
+      template: p.virtualTemplates?.[v.id]
+    }))
+  }
+}
+
 const form = ref(emptyForm())
 
 watch(() => props.visible, (val) => {
   if (!val) return
-  form.value = props.trip ? editFormOf(props.trip) : emptyForm()
+  if (props.trip) form.value = editFormOf(props.trip)
+  else if (props.prefill) form.value = formFromPrefill(props.prefill)
+  else form.value = emptyForm()
 })
 
 function addVirtual(kind = 'other') {
@@ -147,7 +174,10 @@ function collectVirtualMembers() {
       name: String(m.name).trim(),
       emoji: m.emoji || '',
       useBabyTemplate: !!m.useBabyTemplate,
-      template: !isEdit.value && m.useBabyTemplate ? createBabyMemoTemplate() : undefined
+      // 复制场景下成员自带模板，优先用它；否则按"宝宝清单"复选框现生成
+      template: !isEdit.value
+        ? (m.template || (m.useBabyTemplate ? createBabyMemoTemplate() : undefined))
+        : undefined
     }))
 }
 
@@ -200,9 +230,10 @@ async function submit() {
       virtualMembers,
       memberScope: form.value.memberScope,
       withPublic: form.value.withPublic,
-      // 初始分类与物品由前端给（服务端不内置一份，免得两处各维护一套默认清单）
-      myTemplate: createDefaultMemoTemplate('personal'),
-      publicTemplate: createDefaultMemoTemplate('public')
+      // 初始分类与物品由前端给（服务端不内置一份，免得两处各维护一套默认清单）；
+      // 复制出来的出行用它自己那份，其余用默认
+      myTemplate: props.prefill?.myTemplate || createDefaultMemoTemplate('personal'),
+      publicTemplate: props.prefill?.publicTemplate || createDefaultMemoTemplate('public')
     })
     if (res.success && res.data) {
       emit('created', res.data.trip)

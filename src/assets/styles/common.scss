@@ -3012,3 +3012,27 @@ html.dark-mode {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+// ===== 手机上的弹窗宽度 =====
+/*
+ * Element Plus 的 el-dialog 用固定 px 宽度（出行备忘里是 400~420px），
+ * 在 375px 的手机上会顶出屏幕 —— 不是"占满屏幕"，是左右各溢出一截，
+ * 右边的内容（确定按钮、输入框尾部）直接够不着。这里统一按视口收窄。
+ * 只有挂了 .tm-dialog 的弹窗受影响（出行备忘那套），不动别的模块。
+ */
+@media (max-width: 768px) {
+  .el-overlay-dialog .el-dialog.tm-dialog {
+    width: calc(100vw - 32px) !important;
+    max-width: 460px;
+    min-width: 0 !important;
+    margin: 8vh auto 20px !important;
+  }
+
+  .el-overlay-dialog .el-dialog.tm-dialog .el-dialog__body {
+    padding: 16px 16px 8px;
+  }
+
+  .el-overlay-dialog .el-dialog.tm-dialog .el-dialog__footer {
+    padding: 8px 16px 16px;
+  }
+}
