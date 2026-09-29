@@ -82,6 +82,52 @@ $text-muted: #94a3b8;
   flex-shrink: 0;
 }
 
+// 本机备忘「保存到云端」
+.nav-cloud-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: $brand;
+  transition: all 0.2s;
+  user-select: none;
+  white-space: nowrap;
+
+  .el-icon { font-size: 14px; }
+
+  &:hover {
+    opacity: 0.88;
+  }
+}
+
+// 家人清单的只读提示
+.memo-readonly {
+  margin: 8px 14px 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  text-align: center;
+}
+
+// 云端加载提示条
+.memo-loading {
+  margin: 8px 0 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: $text-secondary;
+  background: #f5f6fa;
+  text-align: center;
+}
+
 .nav-members {
   display: flex;
   align-items: center;

@@ -1,0 +1,115 @@
+// ==================== 出行备忘列表页 · 夜间模式 ====================
+// 独立非 scoped 块：html.dark-mode 是祖先选择器，scoped 里的 `html.dark-mode &` 匹配不上。
+// 全部收在 .memo-list-page 下，避免和 detail.vue 的 index-global.scss（有一批同名类）打架。
+html.dark-mode .memo-list-page {
+  background: #0f0f1a !important;
+
+  .memo-list-container {
+    background: #13132a !important;
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.3) !important;
+  }
+
+  // ---------- 导航 ----------
+  .nav-bar {
+    background: rgba(19, 19, 42, 0.92) !important;
+    border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+  }
+  .nav-back {
+    color: #94a3b8 !important;
+    &:hover { background: #1e1e3c !important; }
+  }
+  .nav-title { color: #e2dee9 !important; }
+  .nav-new-btn {
+    background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+    color: #fff !important;
+  }
+
+  // ---------- 提示卡 ----------
+  .tip-login {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(139, 92, 246, 0.12) 100%) !important;
+    border-color: rgba(124, 58, 237, 0.28) !important;
+  }
+  .tip-sync {
+    background: #2e1f0e !important;
+    border-color: #4a3418 !important;
+  }
+  .tip-title { color: #e2dee9 !important; }
+  .tip-desc { color: #94a3b8 !important; }
+  .tip-btn {
+    background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+    color: #fff !important;
+  }
+  .tip-sync .tip-btn { background: #f59e0b !important; }
+
+  .cache-notice {
+    background: #1e1e2e !important;
+    color: #94a3b8 !important;
+  }
+
+  // ---------- 区块标题 ----------
+  .block-title { color: #e2dee9 !important; }
+  .block-sub { color: #64748b !important; }
+  .block-add { color: #a78bfa !important; }
+  .block-fold-arrow {
+    color: #64748b !important;
+    &.open { color: #a78bfa !important; }
+  }
+  .block-empty {
+    background: #1a1a2e !important;
+    border-color: #2d2d4a !important;
+    color: #94a3b8 !important;
+  }
+
+  // ---------- 出行卡片 ----------
+  .trip-card {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(139, 92, 246, 0.1) 100%) !important;
+    border-color: rgba(124, 58, 237, 0.28) !important;
+
+    &:hover {
+      border-color: rgba(167, 139, 250, 0.5) !important;
+      box-shadow: 0 4px 16px rgba(124, 58, 237, 0.18) !important;
+    }
+  }
+  .tc-name { color: #e2dee9 !important; }
+  .tc-date { color: #94a3b8 !important; }
+  .tc-more-btn {
+    color: #64748b !important;
+    &:hover { color: #a78bfa !important; background: #1e1e3c !important; }
+  }
+  .tc-p-name { color: #94a3b8 !important; }
+  .tc-p-name.me { color: #a78bfa !important; }
+  .tc-p-num { color: #64748b !important; }
+  .tc-p-num.done { color: #34d399 !important; }
+
+  // ---------- 清单卡片 ----------
+  .memo-card {
+    background: rgba(26, 26, 46, 0.75) !important;
+    border-color: rgba(45, 45, 74, 0.8) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2) !important;
+
+    &:hover {
+      border-color: rgba(124, 58, 237, 0.42) !important;
+      box-shadow: 0 4px 16px rgba(124, 58, 237, 0.14) !important;
+    }
+  }
+  .mc-title { color: #e2dee9 !important; }
+  .mc-badge {
+    color: #fbbf24 !important;
+    background: #2e1f0a !important;
+  }
+  .mc-meta-item { color: #64748b !important; }
+  .mc-progress-num { color: #a78bfa !important; }
+  .mc-progress-label { color: #64748b !important; }
+  .mc-del {
+    color: #64748b !important;
+    &:hover { color: #f87171 !important; background: #3b1010 !important; }
+  }
+
+  // ---------- 空状态 ----------
+  .empty-title { color: #e2dee9 !important; }
+  .empty-desc { color: #64748b !important; }
+  .empty-action-btn {
+    background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+    color: #fff !important;
+  }
+}

@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/clean-dist.mjs && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "node scripts/deploy.mjs",
+    "health": "node scripts/health.mjs",
+    "backup": "git push origin main"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.0",

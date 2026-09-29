@@ -8,14 +8,23 @@
       </span>
       <span class="nav-title">{{ memo.title || '出行备忘' }}</span>
       <span class="nav-right">
-        <span class="nav-members">
+        <span v-if="canSaveToCloud" class="nav-cloud-btn" @click="saveToCloud">
+          <el-icon><Upload /></el-icon>{{ saving ? '保存中' : '保存到云端' }}
+        </span>
+        <span v-if="canEdit" class="nav-members">
           <el-icon><User /></el-icon>{{ memo.members?.length || 0 }}
         </span>
-        <span class="nav-edit-btn" @click="showMemoEdit = true">
+        <span v-if="canEdit" class="nav-edit-btn" @click="showMemoEdit = true">
           <el-icon><EditPen /></el-icon>
         </span>
       </span>
       </div>
+
+      <!-- 云端加载提示 -->
+      <div v-if="loading" class="memo-loading">正在加载云端备忘…</div>
+
+      <!-- 家人清单：只读提示（服务端同样会拦，这里只是别让人白点） -->
+      <div v-if="!canEdit" class="memo-readonly">这是家人的清单，只能查看</div>
 
       <!-- ========== 进度摘要卡片 ========== -->
       <div class="progress-card" :class="{ collapsed: progressCollapsed }">
@@ -129,7 +138,7 @@
       </div>
 
       <!-- ========== 新增分类按钮 ========== -->
-      <div class="add-category-wrap">
+      <div v-if="canEdit" class="add-category-wrap">
       <span class="add-category-btn" @click="addNewCategory">
         <el-icon><Plus /></el-icon>新增分类
       </span>
@@ -158,7 +167,7 @@
               <span v-else class="cat-name">{{ cat.name }}</span>
             </div>
             <span class="cat-count-badge">{{ getCatChecked(cat.id) }}/{{ getCatTotal(cat.id) }}</span>
-            <span class="cat-actions" @click.stop>
+            <span v-if="canEdit" class="cat-actions" @click.stop>
               <span class="cat-action-btn" @click="startEditCat(cat)" title="编辑名称">
                 <el-icon><Edit /></el-icon>
               </span>
@@ -169,7 +178,7 @@
           </div>
           <div class="cat-body">
             <!-- 快捷添加标签 -->
-            <div v-if="getPresetsForCat(cat).length > 0" class="quick-add-row">
+            <div v-if="canEdit && getPresetsForCat(cat).length > 0" class="quick-add-row">
               <div class="qa-toggle" @click.stop="togglePresets(cat.id)">
                 <span class="qa-toggle-arrow" :class="{ open: activePresets.includes(cat.id) }">
                   <el-icon><ArrowRight /></el-icon>
@@ -205,7 +214,7 @@
             </div>
 
             <!-- 添加物品按钮 -->
-            <div class="cat-add-item-wrap">
+            <div v-if="canEdit" class="cat-add-item-wrap">
               <span class="cat-add-item-btn" @click="openAddItemForCat(cat.id)">
                 <el-icon><Plus /></el-icon>添加物品
               </span>
@@ -221,10 +230,10 @@
           <div class="empty-title">准备出发吧！</div>
           <div class="empty-desc">添加分类和物品，轻松管理出行清单</div>
           <div class="empty-actions">
-            <span class="empty-action-btn" @click="addNewCategory">
+            <span v-if="canEdit" class="empty-action-btn" @click="addNewCategory">
               <el-icon><Plus /></el-icon>新增分类
             </span>
-            <span class="empty-action-btn secondary" @click="openTemplateDialog" v-if="loadTemplates().length > 0">
+            <span class="empty-action-btn secondary" @click="openTemplateDialog" v-if="canEdit && loadTemplates().length > 0">
               <el-icon><FolderOpened /></el-icon>加载模板
             </span>
           </div>
@@ -241,11 +250,11 @@
 
       <!-- ========== 底部固定操作栏 ========== -->
       <div class="bottom-bar">
-        <el-button class="bottom-btn check-all-btn" @click="toggleAll">
+        <el-button v-if="canEdit" class="bottom-btn check-all-btn" @click="toggleAll">
           <el-icon><component :is="allChecked ? 'Close' : 'Select'" /></el-icon>
           {{ allChecked ? '取消' : '全选' }}
         </el-button>
-        <el-button class="bottom-btn reset-btn" @click="clearAllItems">
+        <el-button v-if="canEdit" class="bottom-btn reset-btn" @click="clearAllItems">
           <el-icon><Delete /></el-icon>清空
         </el-button>
         <el-button class="bottom-btn copy-btn" @click="copyList">
@@ -260,7 +269,7 @@
               <el-dropdown-item command="save">
                 <el-icon><FolderAdd /></el-icon>保存模板
               </el-dropdown-item>
-              <el-dropdown-item command="load">
+              <el-dropdown-item v-if="canEdit" command="load">
                 <el-icon><FolderOpened /></el-icon>加载模板
               </el-dropdown-item>
             </el-dropdown-menu>
@@ -329,7 +338,7 @@
     >
       <el-form :model="memoEditForm" label-position="top" @submit.prevent>
         <el-form-item label="备忘标题" required>
-          <el-input v-model="memoEditForm.title" placeholder="例如：三亚亲子游" maxlength="30" />
+          <el-input ref="titleInputRef" v-model="memoEditForm.title" placeholder="例如：三亚亲子游" maxlength="30" />
         </el-form-item>
         <el-form-item label="目的地">
           <el-input v-model="memoEditForm.destination" placeholder="例如：三亚" maxlength="20" />
@@ -341,6 +350,8 @@
             placeholder="选择日期"
             value-format="YYYY-MM-DD"
             style="width: 100%"
+            popper-class="tm-date-popper"
+            :popper-options="PICKER_POPPER_OPTIONS"
           />
         </el-form-item>
         <el-form-item>
@@ -359,78 +370,70 @@
       </template>
     </el-dialog>
 
+    <!-- 本机备忘入云时撞上同名 → 覆盖 / 去改名 / 取消 -->
+    <DuplicateTitleDialog
+      :visible="showDuplicateDialog"
+      :conflict="duplicateConflict"
+      @cancel="handleDuplicateCancel"
+      @rename="handleRename"
+      @overwrite="handleOverwrite"
+    />
+
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, Plus, Edit, Delete, EditPen, User, Select, Close, CopyDocument, Search, FolderAdd, FolderOpened, MoreFilled } from '@element-plus/icons-vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useStore } from 'vuex'
+import { ArrowLeft, ArrowRight, Plus, Edit, Delete, EditPen, User, Select, Close, CopyDocument, Search, FolderAdd, FolderOpened, MoreFilled, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ItemRow from './components/ItemRow.vue'
 import AddItemDialog from './components/AddItemDialog.vue'
 import AddCategoryDialog from './components/AddCategoryDialog.vue'
 import CategoryManage from './components/CategoryManage.vue'
 import MemberManage from './components/MemberManage.vue'
+import DuplicateTitleDialog from './components/DuplicateTitleDialog.vue'
+import { PICKER_POPPER_OPTIONS } from './pickerPopperOptions'
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_MEMBERS,
+  CATEGORY_PRESETS,
+  BABY_PRESETS,
+  createEmptyMemo
+} from './memoDefaults'
+import {
+  readLocalMemo,
+  writeLocalMemo,
+  writeDetailCache,
+  readDetailCache,
+  markLocalMemoSynced,
+  hasLocalMemoContent
+} from '@/utils/travelMemoLocal'
+import { fetchMemoApi, createMemoApi, patchMemoApi, sendMemoOpsApi } from '@/api/travelMemo'
 
+const route = useRoute()
 const router = useRouter()
-const STORAGE_KEY = 'travel_memo'
+const store = useStore()
 
-// ===================== 默认值 =====================
-const DEFAULT_CATEGORIES = [
-  { id: 'c7', name: '证件', icon: '', sortOrder: 0, scope: 'personal', note: '' },
-  { id: 'c3', name: '药品', icon: '', sortOrder: 1, scope: 'public', note: '' },
-  { id: 'c5', name: '电子设备', icon: '', sortOrder: 2, scope: 'personal', note: '' },
-  { id: 'c6', name: '衣物', icon: '', sortOrder: 3, scope: 'personal', note: '' },
-  { id: 'c8', name: '日用品', icon: '', sortOrder: 4, scope: 'personal', note: '' },
-  { id: 'c2', name: '食品', icon: '', sortOrder: 5, scope: 'public', note: '' },
-  { id: 'c1', name: '露营野餐装备', icon: '', sortOrder: 6, scope: 'public', note: '' },
-  { id: 'c4', name: '其他', icon: '', sortOrder: 7, scope: 'public', note: '' },
-  { id: 'c9', name: '其他', icon: '', sortOrder: 8, scope: 'personal', note: '' }
-]
+// ===================== 备忘来源 =====================
+/*
+ * 路由参数 id 决定这份数据从哪来、往哪存：
+ *   'local' —— 本机备忘。未登录时它是唯一的一份；登录后它是尚未入云的草稿。
+ *   其他值   —— 云端备忘 id（从历史列表点进来的）。
+ */
+const memoId = computed(() => String(route.params.id || 'local'))
+const isLocalMemo = computed(() => memoId.value === 'local')
+const isLoggedIn = computed(() => !!store.getters['auth/isLoggedIn'])
 
-const CATEGORY_PRESETS = {
-  '电子设备': ['手机', '充电器', '充电宝', '耳机', '平板', '笔记本', '相机', '智能手表', '数据线', '自拍杆', '蓝牙音箱', '转换插头'],
-  '衣物': ['内衣', '内裤', '袜子', 'T恤', '衬衫', '裤子', '外套', '连衣裙', '泳衣', '睡衣', '拖鞋', '运动鞋', '帽子', '太阳镜', '围巾'],
-  '证件': ['身份证', '护照', '驾驶证', '银行卡', '现金', '机票/车票', '酒店预订单', '保险单', '学生证', '户口本', '签证'],
-  '日用品': ['牙刷', '牙膏', '毛巾', '洗发水', '沐浴露', '防晒霜', '护肤品', '梳子', '剃须刀', '纸巾', '湿巾', '洗衣液', '衣架'],
-  '药品': ['感冒药', '退烧药', '止痛药', '晕车药', '创可贴', '止泻药', '抗过敏药', '体温计', '驱蚊液', '口罩', '碘伏', '棉签'],
-  '食品': ['矿泉水', '零食', '方便面', '面包', '水果', '茶叶/咖啡', '奶粉', '糖果', '饼干', '坚果'],
-  '露营野餐装备': ['帐篷', '睡袋', '防潮垫', '充气床垫', '充气泵', '露营灯', '天幕', '地钉', '防风绳', '折叠椅', '折叠桌', '吊床', '营地车', '野餐垫', '野餐篮', '烧烤架', '木炭', '点火器', '卡式炉', '气罐', '锅具', '炊具套装', '刀具', '切菜板', '锡纸', '一次性餐具', '冰包', '水桶', '折叠水盆', '垃圾袋', '保鲜袋', '调味料', '风筝', '飞盘', '急救包'],
-  '其他': ['雨伞', '背包', '颈枕', '眼罩', '耳塞', '书籍', '保温杯', '购物袋', '钥匙']
-}
-
-const DEFAULT_MEMBERS = [
-  { id: 'member_me_default', name: '我' },
-  { id: 'member_baby_default', name: '宝宝', type: 'baby', age: '1岁半' }
-]
-
-const BABY_PRESETS = {
-  '食品': ['奶粉', '奶瓶', '保温壶(冲奶)', '奶瓶刷', '婴儿米粉', '辅食泥', '磨牙棒', '溶豆', '婴儿零食', '维生素D滴剂'],
-  '日用品': ['纸尿裤', '拉拉裤', '婴儿湿巾', '棉柔巾', '隔尿垫', '口水巾', '围兜', '婴儿餐具(碗勺)', '安抚奶嘴', '婴儿沐浴露', '婴儿润肤乳', '护臀膏', '指甲剪', '便携尿壶'],
-  '衣物': ['连体衣×2', 'T恤×2', '裤子×2', '外套/马甲', '袜子×3', '帽子', '小方巾×3', '睡袋/抱被', '婴儿毯'],
-  '药品': ['退热贴', '婴儿退烧药', '耳温枪', '益生菌', '婴儿驱蚊液', '婴儿防晒霜', '碘伏棉签', '创可贴(婴儿)', '氧化锌软膏'],
-  '其他': ['婴儿推车', '背带/腰凳', '小玩具×2', '绘本', '保温杯', '密封袋', '垃圾袋'],
-  '证件': ['户口本', '出生证明', '疫苗本'],
-  '电子设备': ['耳温枪', '辅食机(便携)']
-}
-
-function getEmptyMemo() {
-  return {
-    id: 'memo_' + Date.now(),
-    title: '',
-    destination: '',
-    tripDate: '',
-    members: DEFAULT_MEMBERS.map(m => ({ ...m })),
-    categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
-    items: [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  }
-}
+/*
+ * 服务端在详情里回了 canEdit：家庭空间里别人的清单是 false。
+ * 只读时整页的编辑入口都要收起来——界面上藏着，服务端也照样拦，这里只是别让人白点。
+ */
+const canEdit = computed(() => memo.canEdit !== false)
 
 // ===================== 主数据 =====================
-const memo = reactive(getEmptyMemo())
+const memo = reactive({ ...createEmptyMemo(), id: 'memo_' + Date.now() })
 
 // ===================== UI 状态 =====================
 const activeCategories = ref([])
@@ -445,6 +448,12 @@ const showCategoryManage = ref(false)
 const showMemberManage = ref(false)
 const showMemoEdit = ref(false)
 const editTarget = ref(null)
+// 云端同步相关
+const loading = ref(false)
+const saving = ref(false)
+const showDuplicateDialog = ref(false)
+const duplicateConflict = ref(null)
+const titleInputRef = ref(null)
 
 const editingCatId = ref(null)
 const editCatName = ref('')
@@ -597,7 +606,7 @@ function openQuickAdd(catId, name) {
     activeMemberFilter.value && activeMemberFilter.value !== 'public'
       ? activeMemberFilter.value
       : null
-  memo.items.push({
+  const item = {
     id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     name,
     categoryId: catId,
@@ -607,7 +616,9 @@ function openQuickAdd(catId, name) {
     note: '',
     assigneeId,
     sortOrder: memo.items.length
-  })
+  }
+  memo.items.push(item)
+  queueOp({ op: 'item.add', item })
   persist()
 }
 
@@ -630,45 +641,164 @@ function togglePresets(catId) {
   }
 }
 
-// ===================== 持久化 =====================
-onMounted(() => {
-  loadMemo()
+// ===================== 加载与持久化 =====================
+onMounted(async () => {
+  await loadMemo()
+  // 列表页「去改名」跳过来时，直接把标题编辑打开
+  if (route.query.edit === 'title') {
+    showMemoEdit.value = true
+  }
 })
 
-function loadMemo() {
+/** 老数据 / 云端数据统一过一遍，补齐可能缺失的字段 */
+function normalizeMemo(raw) {
+  const out = { ...createEmptyMemo(), ...(raw || {}) }
+  if (!Array.isArray(out.categories) || out.categories.length === 0) {
+    out.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES))
+  }
+  out.categories = out.categories.map(c => ({
+    ...c,
+    scope: c.scope || 'public',
+    note: c.note || ''
+  }))
+  if (!Array.isArray(out.members) || out.members.length === 0) {
+    out.members = DEFAULT_MEMBERS.map(m => ({ ...m }))
+  }
+  out.members = out.members.map(m => (
+    (m.name === '宝宝' || m.id === 'member_baby_default')
+      ? { ...m, type: m.type || 'baby', age: m.age || '1岁半' }
+      : m
+  ))
+  if (!Array.isArray(out.items)) out.items = []
+  return out
+}
+
+// 装载数据时会触发一次 watch 回写，用这个标记把那次忽略掉
+let loadEchoPending = false
+
+function applyMemo(data) {
+  // 装载数据本身也会踩到 watch(memo.items)，这一次回写没有意义：
+  // 云端模式下白推一次 PUT 会把 updatedAt 顶新，列表顺序就会莫名跳动。
+  loadEchoPending = true
+  Object.assign(memo, normalizeMemo(data))
+  activeCategories.value = (memo.categories || []).map(c => c.id)
+  nextTick(() => { loadEchoPending = false })
+}
+
+async function loadMemo() {
+  // 切换清单前清掉待推送的操作队列，别把上一条的改动推到新打开的那条
+  if (opTimer) {
+    clearTimeout(opTimer)
+    opTimer = null
+  }
+  opQueue = []
+  opFailCount = 0
+
+  if (isLocalMemo.value) {
+    const local = readLocalMemo()
+    // 本机这份已经入云了 → 直接看云端那条，避免同一份数据出现两个入口
+    if (local && local.cloudId) {
+      router.replace(`/lifeServices/travelMemo/detail/${local.cloudId}`)
+      return
+    }
+    applyMemo(local)
+    return
+  }
+
+  // 云端备忘：接口失败时回落到本机留的副本，至少不让用户看到空清单
+  loading.value = true
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const data = JSON.parse(raw)
-      if (data.categories && Array.isArray(data.categories)) {
-        data.categories = data.categories.map(c => ({
-          ...c,
-          scope: c.scope || 'public',
-          note: c.note || ''
-        }))
-      }
-      if (!data.members || data.members.length === 0) {
-        data.members = DEFAULT_MEMBERS.map(m => ({ ...m }))
-      }
-      data.members = data.members.map(m => {
-        if (m.name === '宝宝' || m.id === 'member_baby_default') {
-          return { ...m, type: m.type || 'baby', age: m.age || '1岁半' }
-        }
-        return m
-      })
-      Object.assign(memo, data)
-      activeCategories.value = (memo.categories || []).map(c => c.id)
+    const res = await fetchMemoApi(memoId.value)
+    if (res.success && res.data) {
+      applyMemo(res.data)
+      writeDetailCache(res.data)
     } else {
-      activeCategories.value = DEFAULT_CATEGORIES.map(c => c.id)
+      fallbackToCache(res.error || '备忘不存在或已被删除')
     }
   } catch {
-    activeCategories.value = DEFAULT_CATEGORIES.map(c => c.id)
+    fallbackToCache('网络异常，显示的是本机副本')
+  } finally {
+    loading.value = false
+  }
+}
+
+function fallbackToCache(message) {
+  const cached = readDetailCache(memoId.value)
+  if (cached) {
+    applyMemo(cached)
+    ElMessage.warning(message)
+  } else {
+    ElMessage.error(message)
+    router.replace('/lifeServices/travelMemo')
+  }
+}
+
+// ===================== 云端同步：ops 增量队列 =====================
+/*
+ * 为什么不整块提交：两人同时改同一份清单时，后提交的会把先提交的整块盖掉。
+ * 这里只把"改了什么"排队，服务端读到最新数据后逐条合并，并发改动互不影响。
+ */
+let opQueue = []
+let opTimer = null
+let opFailCount = 0
+
+function queueOp(op) {
+  if (isLocalMemo.value || !canEdit.value) return
+  opQueue.push(op)
+  if (opTimer) clearTimeout(opTimer)
+  opTimer = setTimeout(flushOps, 500)
+}
+
+async function flushOps() {
+  opTimer = null
+  if (isLocalMemo.value || !memo.id || opQueue.length === 0) return
+
+  const ops = opQueue
+  opQueue = []
+
+  try {
+    const res = await sendMemoOpsApi(memo.id, { rev: memo.rev, ops })
+    if (res.success && res.data?.memo) {
+      opFailCount = 0
+      applyMemo(res.data.memo)
+      writeDetailCache({ ...memo })
+      return
+    }
+    if (res.code === 'FORBIDDEN') {
+      ElMessage.warning('这份清单你没有修改权限')
+      return
+    }
+    throw new Error(res.error || '同步失败')
+  } catch {
+    // 失败放回队列退避重试；连续失败几次后就不再反复打扰用户
+    opQueue = [...ops, ...opQueue]
+    opFailCount++
+    if (opFailCount <= 3) {
+      ElMessage.warning('改动未同步到云端，稍后自动重试')
+      if (opTimer) clearTimeout(opTimer)
+      opTimer = setTimeout(flushOps, 3000 * opFailCount)
+    } else {
+      ElMessage.error('云端同步失败，请检查网络后重新打开这份清单')
+    }
   }
 }
 
 function persist() {
+  // 装载数据引起的回写忽略一次（否则每次打开云端备忘都会白写一次）
+  if (loadEchoPending) {
+    loadEchoPending = false
+    return
+  }
+
   memo.updatedAt = new Date().toISOString()
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(memo))
+
+  if (isLocalMemo.value) {
+    writeLocalMemo({ ...memo })
+    return
+  }
+
+  // 云端清单：本机留一份副本（单独 key），改动由各操作点入队推送
+  writeDetailCache({ ...memo })
 }
 
 watch(
@@ -691,19 +821,24 @@ watch(
 
 // ===================== 物品操作 =====================
 function toggleItem(itemId) {
-  const item = (memo.items || []).find(it => it.id === itemId)
-  if (item) {
-    item.checked = !item.checked
-    persist()
+  if (!canEdit.value) {
+    ElMessage.info('这是家人的清单，只能查看')
+    return
   }
+  const item = (memo.items || []).find(it => it.id === itemId)
+  if (!item) return
+  item.checked = !item.checked
+  queueOp({ op: 'item.toggle', id: item.id, checked: item.checked })
+  persist()
 }
 
 function handleQtyChange(itemId, delta) {
+  if (!canEdit.value) return
   const item = (memo.items || []).find(it => it.id === itemId)
-  if (item) {
-    item.quantity = Math.max(1, Math.min(99, (item.quantity || 1) + delta))
-    persist()
-  }
+  if (!item) return
+  item.quantity = Math.max(1, Math.min(99, (item.quantity || 1) + delta))
+  queueOp({ op: 'item.update', id: item.id, patch: { quantity: item.quantity } })
+  persist()
 }
 
 function openAddItemForCat(catId) {
@@ -729,27 +864,33 @@ function saveItem(formData) {
   if (editTarget.value?.id) {
     const idx = memo.items.findIndex(it => it.id === editTarget.value.id)
     if (idx !== -1) {
-      memo.items[idx] = { ...memo.items[idx], ...formData }
+      const patch = { ...formData }
+      memo.items[idx] = { ...memo.items[idx], ...patch }
+      queueOp({ op: 'item.update', id: editTarget.value.id, patch })
     }
   } else {
-    memo.items.push({
+    const item = {
       id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       ...formData,
       checked: false,
       sortOrder: memo.items.length
-    })
+    }
+    memo.items.push(item)
+    queueOp({ op: 'item.add', item })
   }
   persist()
   closeItemDialog()
 }
 
 function deleteItem(itemId) {
+  if (!canEdit.value) return
   ElMessageBox.confirm('确定删除这个物品吗？', '确认', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning'
   }).then(() => {
     memo.items = memo.items.filter(it => it.id !== itemId)
+    queueOp({ op: 'item.delete', id: itemId })
     persist()
     ElMessage.success('已删除')
   }).catch(() => {})
@@ -760,19 +901,30 @@ const allChecked = computed(() =>
 )
 
 function toggleAll() {
+  if (!canEdit.value) {
+    ElMessage.info('这是家人的清单，只能查看')
+    return
+  }
   const list = filteredItems.value
   if (list.length === 0) {
     ElMessage.info('当前视图暂无物品')
     return
   }
   const target = !allChecked.value
-  list.forEach(it => { it.checked = target })
+  list.forEach(it => {
+    it.checked = target
+    queueOp({ op: 'item.toggle', id: it.id, checked: target })
+  })
   persist()
   const label = getFilterLabel()
   ElMessage.success(target ? (label ? `「${label}」已全部勾选` : '已全部勾选') : (label ? `「${label}」已全部取消` : '已全部取消'))
 }
 
 function clearAllItems() {
+  if (!canEdit.value) {
+    ElMessage.info('这是家人的清单，只能查看')
+    return
+  }
   if (!memo.items || memo.items.length === 0) {
     ElMessage.info('暂无物品')
     return
@@ -783,7 +935,9 @@ function clearAllItems() {
     '清空清单',
     { confirmButtonText: '确认清空', cancelButtonText: '取消', type: 'error' }
   ).then(() => {
+    const ids = (memo.items || []).map(it => it.id)
     memo.items = []
+    ids.forEach(id => queueOp({ op: 'item.delete', id }))
     persist()
     ElMessage.success(`已清空 ${count} 项物品`)
   }).catch(() => {})
@@ -898,11 +1052,7 @@ function loadTemplate(tpl) {
     '加载模板',
     { confirmButtonText: '确认加载', cancelButtonText: '取消', type: 'warning' }
   ).then(() => {
-    memo.categories = JSON.parse(JSON.stringify(tpl.categories))
-    memo.items = JSON.parse(JSON.stringify(tpl.items))
-    memo.updatedAt = new Date().toISOString()
-    activeCategories.value = (memo.categories || []).map(c => c.id)
-    persist()
+    applyTemplateToMemo(tpl)
     ElMessage.success(`已加载模板「${tpl.name}」`)
   }).catch(() => {})
 }
@@ -936,6 +1086,7 @@ function startEditCat(cat) {
 function saveCatName(cat) {
   if (editCatName.value.trim() && editCatName.value.trim() !== cat.name) {
     cat.name = editCatName.value.trim()
+    queueOp({ op: 'memo.categories', categories: JSON.parse(JSON.stringify(memo.categories || [])) })
     persist()
   }
   editingCatId.value = null
@@ -943,6 +1094,7 @@ function saveCatName(cat) {
 }
 
 function deleteCategory(cat) {
+  if (!canEdit.value) return
   if ((memo.categories || []).length <= 1) {
     ElMessage.warning('至少保留一个分类')
     return
@@ -954,9 +1106,13 @@ function deleteCategory(cat) {
   }).then(() => {
     const firstCatId = (memo.categories || []).find(c => c.id !== cat.id)?.id
     ;(memo.items || []).forEach(item => {
-      if (item.categoryId === cat.id) item.categoryId = firstCatId
+      if (item.categoryId === cat.id) {
+        item.categoryId = firstCatId
+        queueOp({ op: 'item.update', id: item.id, patch: { categoryId: firstCatId } })
+      }
     })
     memo.categories = (memo.categories || []).filter(c => c.id !== cat.id)
+    queueOp({ op: 'memo.categories', categories: JSON.parse(JSON.stringify(memo.categories)) })
     activeCategories.value = activeCategories.value.filter(id => id !== cat.id)
     persist()
     ElMessage.success('已删除')
@@ -978,6 +1134,7 @@ function saveNewCategory(formData) {
     scope
   }
   memo.categories = [...(memo.categories || []), newCat]
+  queueOp({ op: 'memo.categories', categories: JSON.parse(JSON.stringify(memo.categories)) })
   showAddCategoryDialog.value = false
   persist()
   nextTick(() => {
@@ -990,9 +1147,11 @@ function saveCategories(categories) {
   ;(memo.items || []).forEach(item => {
     if (!newIds.has(item.categoryId)) {
       item.categoryId = categories[0]?.id || ''
+      queueOp({ op: 'item.update', id: item.id, patch: { categoryId: item.categoryId } })
     }
   })
   memo.categories = categories
+  queueOp({ op: 'memo.categories', categories: JSON.parse(JSON.stringify(categories)) })
   persist()
   showCategoryManage.value = false
   ElMessage.success('分类已更新')
@@ -1001,6 +1160,7 @@ function saveCategories(categories) {
 // ===================== 成员管理 =====================
 function saveMembers(members) {
   memo.members = members
+  queueOp({ op: 'memo.members', members: JSON.parse(JSON.stringify(members)) })
   persist()
   showMemberManage.value = false
   ElMessage.success('成员已更新')
@@ -1014,22 +1174,159 @@ watch(showMemoEdit, (val) => {
       destination: memo.destination || '',
       tripDate: memo.tripDate || ''
     }
+    // 「去改名」会直接打开这个弹窗，顺手把光标放到标题上
+    nextTick(() => {
+      setTimeout(() => titleInputRef.value?.focus?.(), 200)
+    })
   }
 })
 
-function saveMemoInfo() {
-  if (!memoEditForm.value.title.trim()) return
-  memo.title = memoEditForm.value.title.trim()
-  memo.destination = memoEditForm.value.destination.trim()
-  memo.tripDate = memoEditForm.value.tripDate || ''
+async function saveMemoInfo() {
+  const title = memoEditForm.value.title.trim()
+  if (!title) return
+
+  // 本机那份没有云端记录，直接落本地
+  if (isLocalMemo.value) {
+    memo.title = title
+    memo.destination = memoEditForm.value.destination.trim()
+    memo.tripDate = memoEditForm.value.tripDate || ''
+    persist()
+    showMemoEdit.value = false
+    ElMessage.success('已保存')
+    return
+  }
+
+  // 云端清单：标题走 PATCH（服务端要在这里查重名），不是 ops
+  try {
+    const res = await patchMemoApi(memo.id, {
+      title,
+      destination: memoEditForm.value.destination.trim(),
+      tripDate: memoEditForm.value.tripDate || ''
+    })
+    if (res.success && res.data) {
+      applyMemo(res.data)
+      writeDetailCache({ ...memo })
+      showMemoEdit.value = false
+      ElMessage.success('已保存')
+      return
+    }
+    if (res.code === 'DUPLICATE_TITLE') {
+      ElMessage.warning('同一处已经有同名的清单了，换个名字吧')
+      return
+    }
+    ElMessage.error(res.error || '保存失败')
+  } catch {
+    ElMessage.error('保存失败，请检查网络')
+  }
+}
+
+// ===================== 本机备忘 → 云端 =====================
+/** 只有「本机草稿 + 已登录」才需要这个动作 */
+const canSaveToCloud = computed(() => isLocalMemo.value && isLoggedIn.value)
+
+async function saveToCloud() {
+  if (saving.value) return
+  if (!hasLocalMemoContent(memo)) {
+    ElMessage.info('先给这份备忘添点内容再保存吧')
+    return
+  }
+
+  saving.value = true
+  try {
+    const res = await createMemoApi({ title: memo.title || '未命名行程', data: { ...memo } })
+    if (res.success && res.data) {
+      finishSync(res.data, '已保存到云端')
+      return
+    }
+    if (res.code === 'DUPLICATE_TITLE') {
+      // 云端已有同名 → 交给用户决定「覆盖 / 去改名 / 取消」
+      duplicateConflict.value = res.conflict || null
+      showDuplicateDialog.value = true
+      return
+    }
+    ElMessage.error(res.error || '保存到云端失败')
+  } catch {
+    ElMessage.error('保存到云端失败，请检查网络')
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 覆盖云端同名那条：把本机这份整体写进去 */
+async function handleOverwrite() {
+  const target = duplicateConflict.value
+  showDuplicateDialog.value = false
+  if (!target?.id) return
+
+  saving.value = true
+  try {
+    // 覆盖是用户明确点过的一次性动作，不是并发编辑路径，所以走整块替换 op
+    const res = await sendMemoOpsApi(target.id, {
+      ops: [{
+        op: 'memo.replace',
+        data: { items: memo.items || [], categories: memo.categories || [], members: memo.members || [] }
+      }]
+    })
+    if (res.success && res.data?.memo) {
+      finishSync(res.data.memo, `已覆盖云端清单「${res.data.memo.title}」`)
+    } else {
+      ElMessage.error(res.error || '覆盖失败')
+    }
+  } catch {
+    ElMessage.error('覆盖失败，请检查网络')
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 去改名：关掉弹窗，直接打开标题编辑 */
+function handleRename() {
+  showDuplicateDialog.value = false
+  showMemoEdit.value = true
+}
+
+function handleDuplicateCancel() {
+  showDuplicateDialog.value = false
+  duplicateConflict.value = null
+}
+
+/**
+ * 加载模板 = 用模板内容整体替换当前清单。
+ * 云端清单不能整块覆盖（会盖掉家人同时做的改动），所以这里翻译成差分 ops：
+ * 删掉现有物品 → 加上模板物品 → 换分类结构。
+ */
+function applyTemplateToMemo(tpl) {
+  const newItems = JSON.parse(JSON.stringify(tpl.items || [])).map(it => ({ ...it, checked: false }))
+  const newCats = JSON.parse(JSON.stringify(tpl.categories || []))
+
+  const ops = []
+  ;(memo.items || []).forEach(it => ops.push({ op: 'item.delete', id: it.id }))
+  newItems.forEach(it => ops.push({ op: 'item.add', item: it }))
+  ops.push({ op: 'memo.categories', categories: newCats })
+
+  memo.items = newItems
+  memo.categories = newCats
+  activeCategories.value = (memo.categories || []).map(c => c.id)
+  ops.forEach(op => queueOp(op))
   persist()
-  showMemoEdit.value = false
-  ElMessage.success('已保存')
+}
+
+/** 入云成功：本机草稿打上标记，页面切到云端那条继续编辑 */
+function finishSync(cloudMemo, message) {
+  markLocalMemoSynced(cloudMemo.id)
+  duplicateConflict.value = null
+  ElMessage.success(message)
+  router.replace(`/lifeServices/travelMemo/detail/${cloudMemo.id}`)
 }
 
 function goBack() {
-  router.push('/lifeServices')
+  router.push('/lifeServices/travelMemo')
 }
+
+// 同一组件内切换备忘（列表点不同卡片 / 入云后换 id）时重新取数
+watch(() => route.params.id, () => {
+  loadMemo()
+})
 </script>
 
 <style lang="scss" scoped src="./index.scss"></style>

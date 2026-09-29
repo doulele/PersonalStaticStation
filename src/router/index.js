@@ -163,8 +163,22 @@ const routes = [
       },
       {
         path: 'lifeServices/travelMemo',
-        component: () => import('@/views/lifeServices/travelMemo/index.vue'),
+        component: () => import('@/views/lifeServices/travelMemo/list.vue'),
         meta: { title: '出行备忘', icon: 'Memo' }
+      },
+      {
+        // :id 为 'local' 时是本机备忘，其他值是云端备忘 id
+        path: 'lifeServices/travelMemo/detail/:id',
+        name: 'travelMemoDetail',
+        component: () => import('@/views/lifeServices/travelMemo/detail.vue'),
+        meta: { title: '出行备忘', icon: 'Memo' }
+      },
+      {
+        // 家庭空间：一次出行的全家清单（按人分区）
+        path: 'lifeServices/travelMemo/trip/:id',
+        name: 'travelMemoTrip',
+        component: () => import('@/views/lifeServices/travelMemo/trip.vue'),
+        meta: { title: '出行', icon: 'Memo' }
       },
       {
         path: 'lifeServices/taskAlchemist',

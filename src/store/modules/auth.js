@@ -3,6 +3,7 @@
  * 管理登录/注册/登出/个人信息
  */
 import { loginApi, registerApi, registerByUsernameApi, fetchProfileApi, updateProfileApi, changePasswordApi } from '@/api/auth'
+import { clearMemoCloudData } from '@/utils/travelMemoLocal'
 
 const TOKEN_KEY = 'auth_token'
 const USER_KEY = 'auth_user'
@@ -170,6 +171,8 @@ export default {
       // 登出时清空家庭会议状态，防止下一个用户看到残留数据
       commit('familyMeeting/RESET_ALL', null, { root: true })
       try { localStorage.removeItem('fm_last_active_family') } catch {}
+      // 出行备忘的云端列表缓存同理：不清掉，换账号登录会看到上一个人的备忘
+      clearMemoCloudData()
     },
 
     /**

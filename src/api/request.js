@@ -232,10 +232,21 @@ export function put(endpoint, body = {}, options = {}) {
 }
 
 /**
+ * PATCH 请求（部分更新：改标题走这个，物品级改动走 ops 接口）
+ */
+export function patch(endpoint, body = {}, options = {}) {
+  return apiRequest(endpoint, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    ...options
+  })
+}
+
+/**
  * DELETE 请求
  */
 export function del(endpoint, options = {}) {
   return apiRequest(endpoint, { method: 'DELETE', ...options })
 }
 
-export default { get, post, put, del, apiRequest }
+export default { get, post, put, patch, del, apiRequest }

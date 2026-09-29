@@ -1,0 +1,45 @@
+#!/bin/sh
+# 前端静态站发布钩子
+# 安装位置：/www/git/staticweb.git/hooks/post-receive（chmod +x）
+# 作用：本地 `npm run deploy` 推上来的构建产物，在这里被发布到 Nginx 静态目录。
+set -e
+
+# SSH 非交互执行时 PATH 往往不含宝塔 Node 的目录（本钩子用不到 node，保留是为了排查时一致）
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+GIT_DIR=/www/git/staticweb.git
+WEB_ROOT=/www/wwwroot/wellwin.top_3000/staticTool
+LOG=/www/git/staticweb.git/deploy.log
+
+# 构建产物会覆盖的路径（Vite 输出 index.html + assets/，其余是 public/ 原样拷贝）。
+# 发布只在这几块地盘上动手：目录里的其它文件（手工放的 404.html、last-version/、
+# reserve_space.pl 等）一律不碰，所以不需要维护什么「保留名单」。
+# 构建产物增减了顶层文件时，记得同步改这一行和 DEPLOY.md 第五节。
+MANAGED="index.html assets data favicon.svg default-poster.svg"
+
+echo "---- 发布开始 $(date '+%F %T') ----"
+
+cd "$WEB_ROOT"
+
+# 1. 先把这一版写进去（同名文件被覆盖；上一版有、这一版没有的会被 checkout 删掉）
+#    不先删空目录，避免出现 404 空窗
+git --git-dir="$GIT_DIR" --work-tree="$WEB_ROOT" checkout -f main
+
+# 2. 再清掉「构建产物那几块地盘」里的无主残留
+#    Vite 的 chunk 名带内容哈希，每版换名字；手工上传时代留下的旧 chunk 不归 git 管，
+#    只有这里能清掉（2026-09-29 首次发布就从 assets/ 里清了 5500 多个、500 多兆）。
+#    末尾的路径限定就是「只扫自己这几块地盘」，目录里的其它文件不动。
+CLEAN_PATHS=""
+for p in $MANAGED; do
+  [ -e "$WEB_ROOT/$p" ] && CLEAN_PATHS="$CLEAN_PATHS $p"
+done
+if [ -n "$CLEAN_PATHS" ]; then
+  git --git-dir="$GIT_DIR" --work-tree="$WEB_ROOT" clean -fdx $CLEAN_PATHS
+fi
+
+HEAD_SHA=$(git --git-dir="$GIT_DIR" rev-parse --short HEAD)
+echo "已发布 $HEAD_SHA"
+echo "$(date '+%F %T') $HEAD_SHA" >> "$LOG"
+
+echo "---- 发布完成 $(date '+%F %T') ----"
+ls -l "$WEB_ROOT/index.html"

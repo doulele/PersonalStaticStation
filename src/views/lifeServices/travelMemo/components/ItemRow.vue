@@ -1,12 +1,12 @@
 ﻿<template>
   <div class="item-row" :class="{ checked: item.checked }">
-    <!-- 勾选 -->
+    <!-- 勾选：对勾用图标，不用"两条边框转 45°"那套 —— 笔画在暗色/高分屏下会细成一条斜杠 -->
     <span
       class="item-check"
       :class="{ done: item.checked }"
       @click="$emit('toggle', item.id)"
     >
-      <span class="check-icon" :class="{ empty: !item.checked }"></span>
+      <el-icon v-if="item.checked" class="check-icon"><Select /></el-icon>
     </span>
 
     <!-- 名称 -->
@@ -30,7 +30,7 @@
 </template>
 
 <script setup>
-import { Close } from '@element-plus/icons-vue'
+import { Close, Select } from '@element-plus/icons-vue'
 
 defineProps({
   item: { type: Object, required: true }

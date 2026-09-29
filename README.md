@@ -38,7 +38,15 @@ npm run build
 
 # 预览构建结果
 npm run preview
+
+# 发布到线上（本地构建 → 推到服务器 → 钩子发到 Nginx 静态目录）
+npm run deploy
+
+# 线上体检（比对线上与本地构建的入口 chunk）
+npm run health
 ```
+
+发布链路的完整说明（链路、验证、回滚、故障排查）见 [DEPLOY.md](./DEPLOY.md)。
 
 ## 功能特点
 

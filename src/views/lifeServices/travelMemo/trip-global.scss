@@ -1,0 +1,162 @@
+// ==================== 出行页 · 夜间模式 ====================
+// 独立非 scoped 块：html.dark-mode 是祖先选择器，scoped 里的 `html.dark-mode &` 匹配不上。
+// 全部收在 .trip-page 下，避免和 detail.vue 的 index-global.scss（里面有一批同名类）打架。
+html.dark-mode .trip-page {
+  background: #0f0f1a !important;
+
+  .trip-container {
+    background: #13132a !important;
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.3) !important;
+  }
+
+  // ---------- 导航 ----------
+  .nav-bar {
+    background: rgba(19, 19, 42, 0.92) !important;
+    border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+  }
+  .nav-back {
+    color: #94a3b8 !important;
+    &:hover { background: #1e1e3c !important; }
+  }
+  .nav-pill-btn {
+    color: #fff !important;
+    background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+  }
+  .nav-title { color: #e2dee9 !important; }
+
+  // ---------- 全家汇总 ----------
+  .summary-card {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(139, 92, 246, 0.12) 100%) !important;
+    border-color: rgba(124, 58, 237, 0.28) !important;
+  }
+  .sum-total { color: #a78bfa !important; }
+  .sum-sep,
+  .sum-all { color: #64748b !important; }
+  .sum-label,
+  .sum-date { color: #94a3b8 !important; }
+  .sum-name { color: #94a3b8 !important; }
+  .sum-name.me { color: #a78bfa !important; }
+  .sum-bar { background: #2d2d4a !important; }
+  .sum-num { color: #64748b !important; }
+
+  .tip-bar {
+    background: #1e1e2e !important;
+    color: #94a3b8 !important;
+  }
+
+  // ---------- 分区标签 ----------
+  .tab {
+    color: #94a3b8 !important;
+    background: #1e1e3c !important;
+
+    em { color: #64748b !important; }
+
+    &.active {
+      color: #fff !important;
+      background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+      em { color: rgba(255, 255, 255, 0.85) !important; }
+    }
+
+    &.readonly:not(.active) {
+      background: #171730 !important;
+      color: #4a5568 !important;
+    }
+  }
+
+  .readonly-tip {
+    color: #fbbf24 !important;
+    background: #2e1f0e !important;
+    border-color: #4a3418 !important;
+  }
+
+  // ---------- 空槽位 / 空状态 ----------
+  .empty-slot {
+    background: #1a1a2e !important;
+    border-color: #2d2d4a !important;
+
+    .es-text { color: #94a3b8 !important; }
+    .es-btn { background: linear-gradient(135deg, #6366f1, #818cf8) !important; }
+  }
+
+  // ---------- 新增分类 ----------
+  .tabs-add-btn {
+    color: #a78bfa !important;
+    background: rgba(124, 58, 237, 0.12) !important;
+    border-color: rgba(167, 139, 250, 0.35) !important;
+    &:hover { background: rgba(124, 58, 237, 0.22) !important; }
+  }
+
+  // ---------- 空清单补默认 ----------
+  .load-default {
+    background: #1a1a2e !important;
+    border-color: #2d2d4a !important;
+  }
+  .ld-text { color: #94a3b8 !important; }
+  .ld-btn {
+    background: linear-gradient(135deg, #6366f1, #818cf8) !important;
+    color: #fff !important;
+  }
+
+  // ---------- 分类卡片 ----------
+  .cat-card {
+    background: rgba(26, 26, 46, 0.75) !important;
+    border-color: rgba(45, 45, 74, 0.8) !important;
+
+    &.expanded {
+      border-color: rgba(124, 58, 237, 0.32) !important;
+      box-shadow: 0 2px 12px rgba(124, 58, 237, 0.12) !important;
+    }
+  }
+  .cat-header:hover { background: rgba(255, 255, 255, 0.03) !important; }
+  .cat-arrow {
+    color: #64748b !important;
+    &.open { color: #a78bfa !important; }
+  }
+  .cat-name { color: #e2dee9 !important; }
+  .cat-count { color: #a78bfa !important; background: #1e1e3c !important; }
+  .cat-act {
+    color: #64748b !important;
+    &:hover { background: #252540 !important; color: #a78bfa !important; }
+    &.del:hover { background: #3b1010 !important; color: #f87171 !important; }
+  }
+  .cat-body { border-top-color: #252540 !important; }
+  .cat-empty { color: #64748b !important; }
+
+  // ---------- 推荐添加 ----------
+  .qa-toggle {
+    color: #64748b !important;
+    &:hover { color: #a78bfa !important; }
+  }
+  .qa-arrow {
+    color: #64748b !important;
+    &.open { color: #a78bfa !important; }
+  }
+  .qa-chip {
+    color: #a78bfa !important;
+    background: rgba(124, 58, 237, 0.14) !important;
+    border-color: rgba(167, 139, 250, 0.28) !important;
+    &:hover { background: #7c3aed !important; color: #fff !important; }
+  }
+
+  // ---------- 加物品 ----------
+  .cat-add-btn {
+    color: #94a3b8 !important;
+    border-color: #3d3d5c !important;
+    &:hover {
+      color: #a78bfa !important;
+      border-color: #a78bfa !important;
+      background: #1e1e3c !important;
+    }
+  }
+
+  // ---------- 谁勾的 ----------
+  .ir-by {
+    color: #a78bfa !important;
+    background: #1e1e3c !important;
+  }
+
+  // 行间分隔线（ItemRow 的 `.item-row + .item-row` 被 .item-wrap 挡住了，见 trip.vue）
+  .item-wrap + .item-wrap .item-row {
+    border-top-color: #252540 !important;
+  }
+}

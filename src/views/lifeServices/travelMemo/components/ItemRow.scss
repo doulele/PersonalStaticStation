@@ -43,23 +43,14 @@ $text-muted: #94a3b8;
   border: 2px solid #e2e8f0;
 
   .check-icon {
-    display: block;
-    width: 5px;
-    height: 9px;
-    border: solid transparent;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-    margin-top: -2px;
+    font-size: 14px;
+    color: #fff;
     transition: all 0.2s;
   }
 
   &.done {
     background: $brand;
     border-color: $brand;
-
-    .check-icon {
-      border-color: #fff;
-    }
   }
 
   &:not(.done):hover {

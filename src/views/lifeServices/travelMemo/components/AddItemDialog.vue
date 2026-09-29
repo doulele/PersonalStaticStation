@@ -62,11 +62,13 @@ const isEdit = computed(() => !!props.item?.id)
 
 const defaultForm = () => ({
   name: '',
-  categoryId: props.categories[0]?.id || '',
+  // 「在某个分类里加物品」时调用方会先塞一个只带 categoryId 的壳，
+  // 那不是"编辑"（没有 id），但分类要按它预选，否则加完会跑到第一个分类底下
+  categoryId: props.item?.categoryId || props.categories[0]?.id || '',
   quantity: 1,
   note: '',
   icon: '📦',
-  assigneeId: null
+  assigneeId: props.item?.assigneeId ?? null
 })
 
 const form = ref(defaultForm())

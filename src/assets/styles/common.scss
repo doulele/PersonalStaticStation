@@ -2980,3 +2980,35 @@ html.dark-mode {
   --cp-badge-ink: #cfc2ff;
   --cp-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
+
+// ===== 弹窗里的日期浮层：保证在最矮的窗口里也能完整看到 =====
+/*
+ * Element Plus 默认按 clippingParents 判断"还放得下"，而弹窗打开时 body 是锁着滚动的、
+ * 盒子又往往比窗口高，于是面板底部会落到窗口外，页面还滚不动 —— 那几行就永远够不着。
+ * 这里给面板一个"不超过视口"的高度上限，超出部分让日历区自己滚；配合
+ * travelMemo/pickerPopperOptions.js 里的 viewport 边界，面板一定能完整落在窗口内。
+ * popper-class 由用到日期选择器的弹窗自己挂（tm-date-popper）。
+ */
+.tm-date-popper .el-picker-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 20px);
+}
+
+.tm-date-popper .el-picker-panel__body-wrapper {
+  display: flex;
+  min-height: 0;
+}
+
+.tm-date-popper .el-picker-panel__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+
+.tm-date-popper .el-picker-panel__content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
