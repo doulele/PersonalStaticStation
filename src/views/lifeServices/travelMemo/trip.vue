@@ -44,53 +44,58 @@
       <!-- 云端加载提示 -->
       <div v-if="loading" class="tip-bar">正在加载…</div>
 
-      <!-- ========== 分区切换（新增分类挤在同一行右侧，不额外占高度） ========== -->
-      <div v-if="tabs.length" class="tabs-row">
-        <div class="tabs">
-          <span
-            v-for="tb in tabs"
-            :key="tb.key"
-            class="tab"
-            :class="{ active: activeKey === tb.key, readonly: !tb.entry.canEdit }"
-            @click="activeKey = tb.key"
-          >
-            {{ tb.label }}
-            <em v-if="tb.entry.memo">{{ countOf(tb.entry) }}</em>
-          </span>
-        </div>
+      <!-- ========== 分区切换 ========== -->
+      <div v-if="tabs.length" class="tabs">
         <span
-          v-if="active && canEditCats(active.entry)"
-          class="tabs-add-btn"
-          title="新增分类"
-          @click="openAddCategory(active.entry)"
+          v-for="tb in tabs"
+          :key="tb.key"
+          class="tab"
+          :class="{ active: activeKey === tb.key, readonly: !tb.entry.canEdit }"
+          @click="activeKey = tb.key"
         >
-          <el-icon><Plus /></el-icon>分类
-        </span>
-        <span
-          v-if="active && active.entry.canEdit && active.entry.memo"
-          class="tabs-tool-btn"
-          title="按默认模板重置分类与物品"
-          @click="resetToDefault(active.entry)"
-        >
-          <el-icon><Refresh /></el-icon>重置
+          {{ tb.label }}
+          <em v-if="tb.entry.memo">{{ countOf(tb.entry) }}</em>
         </span>
       </div>
 
       <!-- ========== 当前分区 ========== -->
       <div v-if="active" class="pane">
         <div v-if="!active.entry.canEdit" class="readonly-tip">
-          这是{{ active.entry.name }}的清单，只能查看
+          这是{{ whoLabel(active.entry) }}的清单，只能查看
         </div>
 
         <!-- 还没开始 -->
         <div v-if="!active.entry.memo" class="empty-slot">
           <div class="es-icon">📦</div>
-          <div class="es-text">{{ active.entry.name }}还没开始收拾</div>
+          <div class="es-text">{{ whoLabel(active.entry) }}还没开始收拾</div>
           <div v-if="active.entry.canEdit" class="es-sub">点开始会直接带上默认分类与常用物品</div>
           <span v-if="active.entry.canEdit" class="es-btn" @click="startSlot(active.entry)">开始</span>
         </div>
 
         <template v-else>
+          <!-- 分类 / 重置：单独一行，右对齐 -->
+          <div
+            v-if="canEditCats(active.entry) || (!isEmptyMemo(active.entry) && active.entry.canEdit)"
+            class="pane-tools"
+          >
+            <span
+              v-if="canEditCats(active.entry)"
+              class="pane-tool-btn"
+              title="新增分类"
+              @click="openAddCategory(active.entry)"
+            >
+              <el-icon><Plus /></el-icon>新增分类
+            </span>
+            <span
+              v-if="!isEmptyMemo(active.entry) && active.entry.canEdit"
+              class="pane-tool-btn ghost"
+              title="按默认模板重置分类与物品"
+              @click="resetToDefault(active.entry)"
+            >
+              <el-icon><Refresh /></el-icon>重置
+            </span>
+          </div>
+
           <!-- 空清单（老出行，或建的时候还没带模板）：给一个补默认清单的入口 -->
           <div v-if="isEmptyMemo(active.entry) && active.entry.canEdit" class="load-default">
             <span class="ld-text">这份清单还是空的</span>
@@ -275,6 +280,12 @@ function byName(id) {
   return id ? (nameMap.value[id] || '') : ''
 }
 
+/** 分区标签写的是「我」，正文里就别突然冒真名 —— 否则看着像跳到了别人的分区 */
+function whoLabel(entry) {
+  if (!entry) return '成员'
+  return entry.isMe ? '你' : (entry.name || '成员')
+}
+
 function pctOf(p) {
   return p.total > 0 ? Math.round((p.checked / p.total) * 100) : 0
 }
@@ -387,15 +398,23 @@ async function ensureMemo(entry) {
   if (entry.memo) return entry.memo
   if (!entry.canEdit) return null
 
-  const payload = { tripId: tripId.value }
+  const payload = {
+    tripId: tripId.value,
+    /*
+     * 标题必须显式带上"这是谁的清单"。
+     * 出行创建者的清单标题就是出行名（后端建出行时这么写的），如果这里也不给标题、
+     * 让后端按出行名兜底，就会和创建者那份撞名 —— 同一个出行内不允许重名，
+     * 于是别人的「开始」永远点不动，报"已存在同名备忘"。
+     */
+    title: `${trip.value?.name || '出行'} · ${entry.name || '我'}`,
+    // 虚拟成员（宝宝）在新建出行时已经带了模板；走到这里说明是后加的成员，给成人默认清单
+    data: createDefaultMemoTemplate(entry.kind === 'public' ? 'public' : 'personal')
+  }
   if (entry.kind === 'public') payload.forOwnerId = 'public'
   else if (entry.kind === 'virtual') payload.forOwnerId = entry.ownerId
 
-  // 虚拟成员（宝宝）在新建出行时已经带了模板；走到这里说明是后加的成员，给成人默认清单
-  payload.data = createDefaultMemoTemplate(entry.kind === 'public' ? 'public' : 'personal')
-
   try {
-    const res = await createMemoApi(payload)
+    const res = await createSlot(payload)
     if (res.success && res.data) {
       entry.memo = res.data
       return entry.memo
@@ -405,6 +424,15 @@ async function ensureMemo(entry) {
     ElMessage.error('创建清单失败，请检查网络')
   }
   return null
+}
+
+/** 撞名（比如家人昵称和虚拟成员同名）时加个序号再建一次，别让「开始」点不动 */
+async function createSlot(payload) {
+  const res = await createMemoApi(payload)
+  if (!res.success && res.code === 'DUPLICATE_TITLE') {
+    return createMemoApi({ ...payload, title: `${payload.title}（2）` })
+  }
+  return res
 }
 
 async function startSlot(entry) {
@@ -518,7 +546,7 @@ function newItemId() {
 // ==================== 物品操作 ====================
 async function toggleItem(entry, itemId) {
   if (!entry.canEdit) {
-    ElMessage.info(`这是${entry.name}的清单，只能查看`)
+    ElMessage.info(`这是${whoLabel(entry)}的清单，只能查看`)
     return
   }
   const memo = await ensureMemo(entry)
@@ -934,30 +962,28 @@ $text-muted: #94a3b8;
 }
 
 // ===================== 分区 =====================
-.tabs-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px 0;
-}
-
 .tabs {
-  flex: 1;
-  min-width: 0;
   display: flex;
   gap: 6px;
+  padding: 12px 14px 0;
   overflow-x: auto;
 
   &::-webkit-scrollbar { display: none; }
 }
 
-// 新增分类：挤在分区行右侧，不额外占一行高度
-.tabs-add-btn {
-  flex: none;
+// 分类 / 重置：单独一行，右对齐
+.pane-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pane-tool-btn {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 14px;
   font-size: 12px;
   font-weight: 600;
@@ -969,29 +995,18 @@ $text-muted: #94a3b8;
   white-space: nowrap;
 
   &:hover { background: rgba(99, 102, 241, 0.16); }
-}
 
-// 按默认模板重置（次级操作，别跟"新增分类"抢注意力）
-.tabs-tool-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 10px;
-  border-radius: 14px;
-  font-size: 12px;
-  font-weight: 600;
-  color: $text-secondary;
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
+  // 重置是次级操作，别跟"新增分类"抢注意力
+  &.ghost {
+    color: $text-secondary;
+    background: #f8fafc;
+    border-color: #cbd5e1;
 
-  &:hover {
-    color: $brand;
-    border-color: $brand;
-    background: rgba(99, 102, 241, 0.06);
+    &:hover {
+      color: $brand;
+      border-color: $brand;
+      background: rgba(99, 102, 241, 0.06);
+    }
   }
 }
 

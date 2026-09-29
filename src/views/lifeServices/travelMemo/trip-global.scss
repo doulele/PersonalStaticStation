@@ -79,23 +79,22 @@ html.dark-mode .trip-page {
     .es-btn { background: linear-gradient(135deg, #6366f1, #818cf8) !important; }
   }
 
-  // ---------- 新增分类 ----------
-  .tabs-add-btn {
+  // ---------- 新增分类 / 重置 ----------
+  .pane-tool-btn {
     color: #a78bfa !important;
     background: rgba(124, 58, 237, 0.12) !important;
     border-color: rgba(167, 139, 250, 0.35) !important;
     &:hover { background: rgba(124, 58, 237, 0.22) !important; }
-  }
 
-  // ---------- 按默认模板重置 ----------
-  .tabs-tool-btn {
-    color: #94a3b8 !important;
-    background: #1a1a2e !important;
-    border-color: #3d3d5c !important;
-    &:hover {
-      color: #a78bfa !important;
-      border-color: #a78bfa !important;
-      background: #1e1e3c !important;
+    &.ghost {
+      color: #94a3b8 !important;
+      background: #1a1a2e !important;
+      border-color: #3d3d5c !important;
+      &:hover {
+        color: #a78bfa !important;
+        border-color: #a78bfa !important;
+        background: #1e1e3c !important;
+      }
     }
   }
 
