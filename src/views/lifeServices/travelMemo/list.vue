@@ -73,11 +73,11 @@
                     <el-dropdown-item command="edit">
                       <el-icon><EditPen /></el-icon>编辑
                     </el-dropdown-item>
+                    <el-dropdown-item v-if="canDeleteTrip(trip)" command="delete">
+                      <el-icon><Delete /></el-icon>删除
+                    </el-dropdown-item>
                     <el-dropdown-item command="copy">
                       <el-icon><CopyDocument /></el-icon>创建相同出行
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canDeleteTrip(trip)" command="delete" divided>
-                      <el-icon><Delete /></el-icon>删除
                     </el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
@@ -188,7 +188,7 @@
       :families="families"
       :trip="editTrip"
       :prefill="copyPrefill"
-      :can-edit-members="!!editTrip?.canEditTrip"
+      :can-edit-members="editTrip ? !!editTrip.canEditTrip : true"
       @close="closeTripDialog"
       @created="onTripCreated"
       @updated="onTripUpdated"

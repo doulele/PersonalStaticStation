@@ -28,40 +28,45 @@
       </el-form-item>
 
       <el-form-item label="这次谁一起去">
-        <div class="scope-row">
-          <el-radio-group v-model="form.memberScope" size="small">
-            <el-radio-button value="all">全家人</el-radio-button>
-            <el-radio-button value="me">只有我</el-radio-button>
-          </el-radio-group>
-          <el-checkbox v-model="form.withPublic" class="scope-public">建公共清单</el-checkbox>
+        <!-- 自己写一个两档开关：Element 的 radio-button 在暗色下的边框会被相邻项盖掉 -->
+        <div class="scope-switch">
+          <span class="scope-opt" :class="{ on: !isOnlyMe }" @click="form.memberScope = 'all'">全家人</span>
+          <span class="scope-opt" :class="{ on: isOnlyMe }" @click="form.memberScope = 'me'">只有我</span>
         </div>
+        <div class="scope-hint">{{ scopeHint }}</div>
+      </el-form-item>
+
+      <!-- 「只有我」时整块都不需要：没有别人，也就没有公共与虚拟成员 -->
+      <el-form-item v-if="!isOnlyMe" label="要哪些清单">
+        <div class="pick-row">
+          <span
+            class="pick-chip"
+            :class="{ on: form.withPublic }"
+            @click="form.withPublic = !form.withPublic"
+          >公共清单</span>
+          <span
+            v-for="p in PRESET_MEMBERS"
+            :key="p.name"
+            class="pick-chip"
+            :class="{ on: hasPreset(p.name) }"
+            @click="togglePreset(p)"
+          >{{ p.name }}</span>
+          <span v-if="canEditMembers" class="pick-chip add" @click="addVirtual">
+            <el-icon><Plus /></el-icon>其他
+          </span>
+        </div>
+
+        <div v-for="(m, idx) in customMembers" :key="idx" class="vm-row">
+          <el-input v-model="m.emoji" class="vm-emoji" maxlength="2" />
+          <el-input v-model="m.name" class="vm-name" placeholder="称呼" maxlength="10" />
+          <el-checkbox v-model="m.useBabyTemplate" class="vm-tpl">宝宝清单</el-checkbox>
+          <span v-if="canEditMembers" class="vm-del" @click="removeVirtual(m)">✕</span>
+        </div>
+
         <div class="scope-hint">
-          「只有我」的出行不摆家人的槽位，家人也看不到它；关掉公共清单就没有公共分区（已有内容保留，打开就还在）。
+          {{ canEditMembers ? '没账号的（小孩、老人）点一下加上' : '只有出行创建者可以增删成员' }}
         </div>
       </el-form-item>
-
-      <el-form-item label="没有账号的成员（比如小孩、老人）">
-        <div class="vm-list">
-          <div v-for="(m, idx) in form.virtualMembers" :key="idx" class="vm-row">
-            <el-input v-model="m.emoji" class="vm-emoji" maxlength="2" />
-            <el-input v-model="m.name" class="vm-name" placeholder="称呼" maxlength="10" />
-            <el-checkbox v-model="m.useBabyTemplate" class="vm-tpl">宝宝清单</el-checkbox>
-            <span v-if="canEditMembers" class="vm-del" @click="form.virtualMembers.splice(idx, 1)">✕</span>
-          </div>
-          <div v-if="canEditMembers" class="vm-add-row">
-            <el-button class="vm-add" text @click="addVirtual('baby')">+ 宝宝</el-button>
-            <el-button class="vm-add" text @click="addVirtual('other')">+ 其他成员</el-button>
-          </div>
-          <div v-else class="vm-hint">只有出行创建者可以增删成员</div>
-          <div v-if="!form.virtualMembers.length" class="vm-hint">
-            家里没有没账号的成员就不用加，只留「我」也能用。
-          </div>
-        </div>
-      </el-form-item>
-
-      <div v-if="!isEdit" class="dlg-hint">
-        建好后人人一份清单，都带默认分类与常用物品；共同的药品、食品等放在「公共」里。
-      </div>
     </el-form>
 
     <template #footer>
@@ -76,6 +81,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
 import { createTripApi, updateTripApi, updateTripMembersApi } from '@/api/travelTrip'
 import { createBabyMemoTemplate, createDefaultMemoTemplate } from '../memoDefaults'
 import { PICKER_POPPER_OPTIONS } from '../pickerPopperOptions'
@@ -100,6 +106,18 @@ const emit = defineEmits(['close', 'created', 'updated'])
 
 const submitting = ref(false)
 const isEdit = computed(() => !!props.trip?.id)
+const isOnlyMe = computed(() => form.value.memberScope === 'me')
+
+/** 常用的一次性成员：点一下加上，再点一下去掉（名字固定，省得每次敲） */
+const PRESET_MEMBERS = [
+  { name: '宝宝', emoji: '👶', useBabyTemplate: true },
+  { name: '老人', emoji: '👴', useBabyTemplate: false }
+]
+
+// 一行放得下才不折行 —— 弹窗只有 420px，超过 28 个字就会换行
+const scopeHint = computed(() => isOnlyMe.value
+  ? '只有你一份清单，家人看不到'
+  : '各自一份清单，共用物品放公共')
 
 function emptyForm() {
   return {
@@ -125,7 +143,7 @@ function editFormOf(trip) {
     withPublic: trip.withPublic !== false,
     // 带 id 一起回传，否则服务端会当成"新成员"把旧成员连清单一起删掉；
     // useBabyTemplate 也要原样带回去，它是"这个成员用不用宝宝模板"的唯一标记
-    virtualMembers: (trip.virtualMembers || []).map(v => ({ ...v, useBabyTemplate: !!v.useBabyTemplate }))
+    virtualMembers: (trip.virtualMembers || []).map(v => ({ ...v, useBabyTemplate: !!v.useBabyTemplate, ...markPreset(v) }))
   }
 }
 
@@ -143,9 +161,16 @@ function formFromPrefill(p) {
       name: v.name,
       emoji: v.emoji,
       useBabyTemplate: !!v.useBabyTemplate,
-      template: p.virtualTemplates?.[v.id]
+      template: p.virtualTemplates?.[v.id],
+      ...markPreset(v)
     }))
   }
+}
+
+/** 已有的成员里，名字对上预设的就当成预设格显示（复制/编辑时不至于变成一行自由成员） */
+function markPreset(v) {
+  const hit = PRESET_MEMBERS.find(p => p.name === String(v.name || '').trim())
+  return hit ? { presetName: hit.name } : {}
 }
 
 const form = ref(emptyForm())
@@ -157,12 +182,35 @@ watch(() => props.visible, (val) => {
   else form.value = emptyForm()
 })
 
-function addVirtual(kind = 'other') {
-  if (kind === 'baby') {
-    form.value.virtualMembers.push({ name: '宝宝', emoji: '👶', useBabyTemplate: true })
+/** 预设成员（宝宝/老人）用 presetName 记住身份：名字改了也还认得出它是哪一格 */
+function hasPreset(name) {
+  return form.value.virtualMembers.some(m => m.presetName === name)
+}
+
+function togglePreset(p) {
+  const idx = form.value.virtualMembers.findIndex(m => m.presetName === p.name)
+  if (idx > -1) {
+    form.value.virtualMembers.splice(idx, 1)
     return
   }
+  form.value.virtualMembers.push({
+    name: p.name,
+    emoji: p.emoji,
+    useBabyTemplate: p.useBabyTemplate,
+    presetName: p.name
+  })
+}
+
+/** 手动加的成员（不是宝宝/老人那两个预设格） */
+const customMembers = computed(() => form.value.virtualMembers.filter(m => !m.presetName))
+
+function addVirtual() {
   form.value.virtualMembers.push({ name: '', emoji: '🧒', useBabyTemplate: false })
+}
+
+function removeVirtual(m) {
+  const idx = form.value.virtualMembers.indexOf(m)
+  if (idx > -1) form.value.virtualMembers.splice(idx, 1)
 }
 
 /** 只有新建时才是"新名单"，编辑时要保留成员 id 与"用不用宝宝模板" */
@@ -191,7 +239,9 @@ async function submit() {
     return
   }
 
-  const virtualMembers = collectVirtualMembers()
+  // 「只有我」：新建的出行不带虚拟成员（没有别人），公共清单也不需要
+  const virtualMembers = isOnlyMe.value && !isEdit.value ? [] : collectVirtualMembers()
+  const wantPublic = form.value.memberScope !== 'me' && form.value.withPublic
 
   submitting.value = true
   try {
@@ -207,9 +257,10 @@ async function submit() {
       }
       if (props.canEditMembers) {
         const res2 = await updateTripMembersApi(props.trip.id, {
-          virtualMembers: virtualMembers.map(({ template, ...rest }) => rest),
+          // presetName 只是前端的标记，别往服务端塞
+          virtualMembers: virtualMembers.map(({ template, presetName, ...rest }) => rest),
           memberScope: form.value.memberScope,
-          withPublic: form.value.withPublic,
+          withPublic: wantPublic,
           // 从"不要公共"改回"要公共"时服务端要用它补建那份清单
           publicTemplate: createDefaultMemoTemplate('public')
         })
@@ -229,7 +280,7 @@ async function submit() {
       familyId: form.value.familyId,
       virtualMembers,
       memberScope: form.value.memberScope,
-      withPublic: form.value.withPublic,
+      withPublic: wantPublic,
       // 初始分类与物品由前端给（服务端不内置一份，免得两处各维护一套默认清单）；
       // 复制出来的出行用它自己那份，其余用默认
       myTemplate: props.prefill?.myTemplate || createDefaultMemoTemplate('personal'),
@@ -249,15 +300,99 @@ async function submit() {
 </script>
 
 <style lang="scss" scoped>
-.vm-list {
+// 「全家人 / 只有我」两档开关
+.scope-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #f1f5f9;
+}
+
+.scope-opt {
+  padding: 4px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #64748b;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 0.18s, background 0.18s;
+
+  &:hover { color: #6366f1; }
+
+  &.on {
+    color: #fff;
+    background: #6366f1;
+  }
+}
+
+/*
+ * 「要哪些清单」那一行：公共 / 宝宝 / 老人 / 其他
+ * 用"描边 = 没选 / 实心 = 选了"来区分，不用灰底 —— 灰底在暗色下会变成
+ * 一块比背景还亮的方块，看着像禁用项。
+ */
+.pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   width: 100%;
+  margin-bottom: 10px;
+}
+
+.pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #64748b;
+  background: transparent;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+
+  .el-icon { font-size: 13px; }
+
+  &:hover {
+    color: #6366f1;
+    border-color: #6366f1;
+    background: rgba(99, 102, 241, 0.06);
+  }
+
+  &:active { transform: translateY(1px); }
+
+  &.on {
+    color: #fff;
+    background: #6366f1;
+    border-color: #6366f1;
+
+    &:hover { background: #4f46e5; border-color: #4f46e5; }
+  }
+
+  &.add {
+    color: #6366f1;
+    border-style: dashed;
+    border-color: rgba(99, 102, 241, 0.45);
+    background: rgba(99, 102, 241, 0.04);
+
+    &:hover { background: rgba(99, 102, 241, 0.12); }
+  }
 }
 
 .vm-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 6px;
+  width: 100%;
+  margin-bottom: 8px;
 }
 
 .vm-emoji {
@@ -284,45 +419,19 @@ async function submit() {
   &:hover { color: #ef4444; }
 }
 
-.vm-add-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.vm-add {
-  padding-left: 0;
-  padding-right: 10px;
-}
-
-.scope-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.scope-public {
-  font-size: 13px;
-}
-
+/*
+ * el-form-item__content 是 flex 行（flex-wrap: wrap），所以要靠 width: 100%
+ * 才能强制自己占满一行 —— 否则它会和左边那个开关挤在同一行里。
+ */
 .scope-hint {
+  width: 100%;
   margin-top: 6px;
   font-size: 12px;
   line-height: 1.5;
   color: #94a3b8;
 }
 
-.vm-hint,
-.dlg-hint {
-  font-size: 12px;
-  line-height: 1.6;
-  color: #94a3b8;
-}
 
-.dlg-hint {
-  margin-top: 2px;
-}
 </style>
 
 <!-- el-dialog 被 teleport 到 body，尺寸/暗色只能用非 scoped 块 -->
@@ -332,6 +441,22 @@ async function submit() {
   flex-direction: column;
   max-height: 88vh;
   border-radius: 16px;
+}
+
+/*
+ * 弹窗里的 Element 组件统一用模块品牌色。
+ * 默认是 Element 的蓝（#409eff），跟这一片的紫（分类卡、编辑胶囊都是 #6366f1）不搭；
+ * 而模块那份紫色覆盖写在 index-global.scss 里，没打开过单清单详情页就不生效。
+ * 改这几个变量，单选框、主按钮、日期选择器的高亮会一起跟着变。
+ */
+.tm-trip-dialog {
+  --el-color-primary: #6366f1;
+  --el-color-primary-light-3: #818cf8;
+  --el-color-primary-light-5: #a5b4fc;
+  --el-color-primary-light-7: #c7d2fe;
+  --el-color-primary-light-8: #ddd6fe;
+  --el-color-primary-light-9: #eef2ff;
+  --el-color-primary-dark-2: #4f46e5;
 }
 
 // 内容多时让内容区自己滚，头部与按钮始终留在视野里
@@ -397,12 +522,52 @@ html.dark-mode {
   .tm-trip-dialog .el-form-item__label { color: #94a3b8; }
   .tm-trip-dialog .el-checkbox__label { color: #94a3b8; }
   .tm-trip-dialog .el-date-editor.el-input__wrapper { background: #252540; }
-  .tm-trip-dialog .vm-hint,
-  .tm-trip-dialog .dlg-hint { color: #64748b; }
+  .tm-trip-dialog .scope-hint { color: #64748b; }
+
+  .tm-trip-dialog .scope-switch { background: #1e1e3c; }
+  .tm-trip-dialog .scope-opt {
+    color: #94a3b8;
+
+    &:hover { color: #a78bfa; }
+
+    &.on {
+      color: #fff;
+      background: #6366f1;
+    }
+  }
   .tm-trip-dialog .vm-del {
     color: #4a4a6a;
     &:hover { color: #f87171; }
   }
-  .tm-trip-dialog .vm-add { color: #a78bfa; }
+
+  // 「要哪些清单」的开关：未选 = 描边，选中 = 实心
+  .tm-trip-dialog .pick-chip {
+    color: #94a3b8;
+    background: transparent;
+    border-color: #3d3d5c;
+
+    &:hover {
+      color: #a78bfa;
+      border-color: #a78bfa;
+      background: rgba(124, 58, 237, 0.12);
+    }
+
+    &.on {
+      color: #fff;
+      background: #6366f1;
+      border-color: #6366f1;
+
+      &:hover { background: #818cf8; border-color: #818cf8; color: #fff; }
+    }
+
+    &.add {
+      color: #a78bfa;
+      border-style: dashed;
+      border-color: rgba(167, 139, 250, 0.45);
+      background: rgba(124, 58, 237, 0.08);
+
+      &:hover { background: rgba(124, 58, 237, 0.2); }
+    }
+  }
 }
 </style>
