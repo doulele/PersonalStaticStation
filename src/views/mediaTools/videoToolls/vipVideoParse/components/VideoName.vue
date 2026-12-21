@@ -124,7 +124,7 @@
 
         <!-- 内置视频播放 -->
         <video
-          v-show="!playerLoading && !playerError && !showIframePlayer"
+          v-show="!playerError && !showIframePlayer"
           ref="videoPlayerRef"
           class="video-player-native"
           controls
@@ -143,7 +143,7 @@
       <!-- 加载中 -->
       <div v-if="searchLoading" class="results-loading">
         <el-icon class="is-loading" :size="28"><Loading /></el-icon>
-        <span>正在搜索「{{ lastKeyword }}」...</span>
+        <span>正在搜索「{{ lastKeyword }}」...<template v-if="selectedLine === 2">（线路三聚合搜索较慢，可能需要 10~30 秒）</template></span>
       </div>
 
       <!-- 搜索错误 -->
@@ -229,6 +229,7 @@
 import { ref, computed, onMounted, onUnmounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { Search, ArrowDown, ArrowUp, Loading, VideoPlay, WarningFilled, Close } from '@element-plus/icons-vue'
 import Hls from 'hls.js'
+import hlsMinUrl from 'hls.js/dist/hls.min.js?url'
 import { computeNnppSign } from '@/utils/nnppSign'
 
 // ==================== 搜索关键词 ====================
@@ -290,7 +291,7 @@ const lines = [
     id: 5,
     name: '线路二',
     domain: 'tv.chen-dong.com',
-    desc: '晨东影视，m3u8直链',
+    desc: '多来源聚合，m3u8直链',
     buildUrl: (kw) => {
       // 线路二通过后端代理搜索 + 播放解析
       const ts = Date.now()
@@ -300,12 +301,9 @@ const lines = [
   {
     id: 2,
     name: '线路三',
-    domain: 'ylu.cc',
-    desc: '优质解析，覆盖全面',
-    buildUrl: (kw) => {
-      const ts = Date.now()
-      return `https://ylu.cc/api.php?out=jsonp&wd=${encodeURIComponent(kw)}&cb=jQuery${Math.random().toString(36).slice(2, 10)}_${ts}&_=${ts}`
-    }
+    domain: 'yss.pp.ua',
+    desc: '羽路影视搜搜，多源聚合',
+    buildUrl: (kw) => `/staticTool/api/video-parse/proxy-search/line2?keyword=${encodeURIComponent(kw)}`
   },
   {
     id: 3,
@@ -411,7 +409,9 @@ async function search() {
     const apiUrl = `${API_PREFIX}/video-parse/proxy-search/line${line.id}?keyword=${encodeURIComponent(kw)}`
 
     const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 15000)
+    // 线路三（羽路影视聚合）单次搜索较慢，放宽超时时间
+    const timeoutMs = line.id === 2 ? 60000 : 15000
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
     const res = await fetch(apiUrl, { signal: controller.signal })
     clearTimeout(timeoutId)
@@ -463,6 +463,8 @@ const iframeBlobUrl = ref('')
 const isProxiedPage = ref(false)  // 区分代理页面模式和 HLS 回退模式
 let hlsInstance = null
 let lastPlayedUrl = ''
+let playAttempt = 0
+let nativeGuardTimer = null
 
 // 按排序后的剧集列表
 const sortedEpisodes = computed(() => {
@@ -510,12 +512,23 @@ function openResult(item) {
 /** 线路二 (chen-dong)：通过后端解析播放地址后再播放 m3u8 */
 async function resolveChenDongPlay(item) {
   closeHls()
+  // 先展示播放器（否则接口失败时加载/错误状态看不到任何反馈）
+  currentPlayItem.value = item
+  currentEpisodes.value = []
+  currentEpisodeIndex.value = 0
+  showIframePlayer.value = false
   playerLoading.value = true
   playerError.value = ''
 
   try {
     const API_PREFIX = '/staticTool/api'
-    const apiUrl = `${API_PREFIX}/video-parse/cd-play?id=${item._sourceId}&flag=${item._sourceFlag}`
+    const params = new URLSearchParams({
+      id: item._sourceId,
+      flag: item._sourceFlag
+    })
+    if (item._flagName) params.set('flagName', item._flagName)
+    if (item.title) params.set('title', item.title)
+    const apiUrl = `${API_PREFIX}/video-parse/cd-play?${params.toString()}`
 
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), 15000)
@@ -697,10 +710,66 @@ async function fetchAndRewriteM3u8(rawUrl) {
   return URL.createObjectURL(blob)
 }
 
+// 直连判断：源站 m3u8 支持跨域（https + CORS）且内部无 http 混合资源时，
+// 让浏览器直接向源站取 m3u8/分片，避免所有流量绕经后端代理导致的卡顿。
+async function canDirectPlayHls(rawUrl) {
+  try {
+    if (window.location.protocol === 'https:' && rawUrl.startsWith('http://')) return false
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 4000)
+    try {
+      const res = await fetch(rawUrl, { mode: 'cors', signal: controller.signal })
+      if (!res.ok) return false
+      const text = await res.text()
+      if (!text.trim().startsWith('#EXTM3U')) return false
+      // https 页面下 m3u8 内若含 http 分片/密钥会被混合内容拦截，改走后端代理
+      if (window.location.protocol === 'https:' && text.includes('http://')) return false
+      return true
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch {
+    return false
+  }
+}
+
+function toProxyPlayUrl(rawUrl) {
+  return `/staticTool/api/video-parse/hls-proxy?url=${encodeURIComponent(rawUrl)}`
+}
+
+function isQuarkOrUc() {
+  return /Quark|UCBrowser|UCWEB/i.test(navigator.userAgent || '')
+}
+
+function clearNativeGuard() {
+  if (nativeGuardTimer) {
+    clearTimeout(nativeGuardTimer)
+    nativeGuardTimer = null
+  }
+}
+
+function clearVideoSource(video) {
+  if (!video) return
+  try { video.pause() } catch { /* ignore */ }
+  video.removeAttribute('src')
+  try { video.load() } catch { /* ignore */ }
+}
+
 function playUrl(url) {
   closeHls()
+  clearNativeGuard()
+  const attempt = ++playAttempt
   playerLoading.value = true
   playerError.value = ''
+  lastPlayedUrl = url
+
+  // 清掉上一次的 iframe 兜底产物，避免旧画面覆盖当前播放
+  if (iframeBlobUrl.value) {
+    URL.revokeObjectURL(iframeBlobUrl.value)
+    iframeBlobUrl.value = ''
+  }
+  showIframePlayer.value = false
+  isProxiedPage.value = false
 
   const isM3u8 = url.includes('.m3u8') || /m3u8/i.test(url)
 
@@ -709,6 +778,7 @@ function playUrl(url) {
   }
 
   nextTick(() => {
+    if (attempt !== playAttempt) return
     const video = videoPlayerRef.value
     if (!video) {
       playerLoading.value = false
@@ -716,12 +786,9 @@ function playUrl(url) {
       return
     }
 
-    if (isM3u8 && Hls.isSupported()) {
-      initHlsPlayer(video, url)
-    } else if (isM3u8 && video.canPlayType('application/vnd.apple.mpegurl')) {
-      initNativeHls(video, url)
-    } else if (!isM3u8) {
+    if (!isM3u8) {
       // 直链 mp4 等
+      clearVideoSource(video)
       video.src = url
       video.addEventListener('loadedmetadata', () => {
         playerLoading.value = false
@@ -731,30 +798,83 @@ function playUrl(url) {
         playerLoading.value = false
         playerError.value = '视频加载失败，可能链接已失效'
       }, { once: true })
-    } else {
-      // 当前浏览器不支持 MSE/hls.js 且不支持原生 HLS（如部分安卓/微信浏览器）
-      // 先尝试直接用原生 video 播放 m3u8（部分浏览器可播），失败则切到 iframe 兜底
-      video.src = url
-      video.addEventListener('loadedmetadata', () => {
-        playerLoading.value = false
-        video.play().catch(() => {})
-      }, { once: true })
-      video.addEventListener('error', () => {
-        playerLoading.value = false
-        console.log('[播放器] 原生播放失败，切换到 iframe 模式')
-        switchToIframePlayer(url)
-      }, { once: true })
+      return
     }
+
+    // 夸克 / UC：hls.js 的 MSE 播放会被其原生播放器接管并卡在“资源加载中”，
+    // 改为原生 HLS 直连（失败再回落代理）
+    if (isQuarkOrUc()) {
+      playNativeHls(video, url, { viaProxy: false, allowProxyFallback: true })
+      return
+    }
+
+    if (Hls.isSupported()) {
+      startHlsPlayer(video, url, { preferDirect: true }, attempt)
+      return
+    }
+
+    // 不支持 MSE/hls.js：尝试原生 HLS（Safari / 部分安卓浏览器），失败切 iframe 兜底
+    playNativeHls(video, url, { viaProxy: false, allowProxyFallback: false, fallbackIframeOnFail: true })
   })
 }
 
-async function initHlsPlayer(video, url) {
-  // 统一走后端代理，避免浏览器端 CORS 跨域导致 m3u8 获取失败、
-  // 以及 blob URL 重写后 hls.js 层级解析时相对路径歧义
-  const finalUrl = `/staticTool/api/video-parse/hls-proxy?url=${encodeURIComponent(url)}`
-  const sourceType = 'backend-proxy'
+// 原生 HLS 播放（不依赖 MSE）：支持直连/代理切换，带超时保护，避免无限“加载中”
+function playNativeHls(video, rawUrl, opts = {}) {
+  const { viaProxy = false, allowProxyFallback = false, fallbackIframeOnFail = false } = opts
+  closeHls()
+  clearNativeGuard()
+  playerLoading.value = true
+  playerError.value = ''
 
-  console.log(`[播放器] 使用 ${sourceType} 模式`)
+  const useProxy = viaProxy || (window.location.protocol === 'https:' && rawUrl.startsWith('http://'))
+  const targetUrl = useProxy ? toProxyPlayUrl(rawUrl) : rawUrl
+
+  const onLoaded = () => {
+    clearNativeGuard()
+    playerLoading.value = false
+    video.play().catch(() => {})
+  }
+  const onFail = () => {
+    clearNativeGuard()
+    video.removeEventListener('loadedmetadata', onLoaded)
+    video.removeEventListener('error', onFail)
+    if (!useProxy && allowProxyFallback) {
+      console.log('[播放器] 原生 HLS 直连失败，回落代理')
+      playNativeHls(video, rawUrl, { viaProxy: true, allowProxyFallback: false, fallbackIframeOnFail })
+      return
+    }
+    playerLoading.value = false
+    if (fallbackIframeOnFail) {
+      console.log('[播放器] 原生 HLS 加载失败，切换到 iframe 模式')
+      switchToIframePlayer(rawUrl)
+      return
+    }
+    playerError.value = '视频加载失败，请重试或在外部打开'
+  }
+
+  clearVideoSource(video)
+  video.addEventListener('loadedmetadata', onLoaded, { once: true })
+  video.addEventListener('error', onFail, { once: true })
+  video.src = targetUrl
+  // 部分浏览器（如夸克）卡住时既不触发 error 也不触发 loadedmetadata，加超时兜底
+  nativeGuardTimer = setTimeout(() => {
+    if (playerLoading.value) onFail()
+  }, 12000)
+}
+
+// hls.js 播放：优先直连源站，直连失败自动回落后端代理
+async function startHlsPlayer(video, rawUrl, opts = {}, attempt = playAttempt) {
+  const { preferDirect = true, resumeTime = 0 } = opts
+  closeHls()
+  clearNativeGuard()
+  playerLoading.value = true
+  playerError.value = ''
+
+  const useDirect = preferDirect && await canDirectPlayHls(rawUrl)
+  if (attempt !== playAttempt) return
+
+  const finalUrl = useDirect ? rawUrl : toProxyPlayUrl(rawUrl)
+  console.log(`[播放器] 使用 ${useDirect ? '直连源站' : '后端代理'} 模式`)
 
   hlsInstance = new Hls({
     // 分片经后端代理转发存在额外延迟，调大缓冲避免缓冲耗尽导致的规律性卡顿
@@ -762,17 +882,22 @@ async function initHlsPlayer(video, url) {
     maxMaxBufferLength: 120,
     maxBufferSize: 120 * 1024 * 1024,
     backBufferLength: 30,
-    // 分片/播放列表加载超时与重试
-    fragLoadingTimeOut: 30000,
-    fragLoadingMaxRetry: 6,
-    fragLoadingRetryDelay: 1000,
-    levelLoadingTimeOut: 15000,
-    levelLoadingMaxRetry: 6,
-    levelLoadingRetryDelay: 1000,
-    manifestLoadingTimeOut: 15000,
-    manifestLoadingMaxRetry: 4,
-    // 提高默认带宽估算并降低 ABR 灵敏度，避免开局选低码率后又频繁升降级（升降级切换会造成卡顿）
-    abrEwmaDefaultEstimate: 5_000_000,
+    // 分片/播放列表加载超时与重试：快速失败、快速重试，避免偶发卡顿被放大成几十秒
+    fragLoadingTimeOut: 15000,
+    fragLoadingMaxRetry: 4,
+    fragLoadingRetryDelay: 500,
+    levelLoadingTimeOut: 10000,
+    levelLoadingMaxRetry: 3,
+    levelLoadingRetryDelay: 500,
+    manifestLoadingTimeOut: 10000,
+    manifestLoadingMaxRetry: 3,
+    manifestLoadingRetryDelay: 500,
+    // 首片预取 + 关闭带宽探测，缩短起播等待；码率上限按播放器尺寸收敛
+    startFragPrefetch: true,
+    testBandwidth: false,
+    capLevelToPlayerSize: true,
+    // 更贴近实际的带宽估算与保守升档，避免码率频繁升降导致卡顿
+    abrEwmaDefaultEstimate: 2_000_000,
     abrBandWidthFactor: 0.85,
     abrBandWidthUpFactor: 0.9,
     abrEwmaFastLive: 4,
@@ -780,50 +905,49 @@ async function initHlsPlayer(video, url) {
   })
   hlsInstance.loadSource(finalUrl)
   hlsInstance.attachMedia(video)
+
+  let manifestParsed = false
   hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+    if (attempt !== playAttempt) return
+    manifestParsed = true
     playerLoading.value = false
+    if (resumeTime > 0) {
+      try { video.currentTime = resumeTime } catch { /* ignore */ }
+    }
     video.play().catch(() => { playerError.value = '自动播放被浏览器阻止，请手动点击播放' })
   })
   hlsInstance.on(Hls.Events.ERROR, (event, data) => {
-    if (data.fatal) {
-      console.error('[hls.js fatal]', data.type, data.details, data)
-      playerLoading.value = false
-      switch (data.type) {
-        case Hls.ErrorTypes.NETWORK_ERROR:
-          if (data.details === 'manifestLoadError') {
-            // 内置播放器加载 m3u8 失败，自动切换到 iframe 模式兜底
-            console.log('[播放器] 内置 hls.js 失败，切换到 iframe 模式')
-            switchToIframePlayer(url)
-          } else {
-            playerError.value = '网络错误，视频加载失败，请重试或切换外部播放'
-          }
-          break
-        case Hls.ErrorTypes.MEDIA_ERROR:
-          hlsInstance.recoverMediaError()
-          playerError.value = '媒体解码错误，正在尝试恢复...'
-          break
-        default:
+    if (attempt !== playAttempt || !data.fatal) return
+    console.error('[hls.js fatal]', data.type, data.details, data)
+    switch (data.type) {
+      case Hls.ErrorTypes.NETWORK_ERROR:
+        if (useDirect) {
+          // 直连源站失败（分片/密钥跨域拦截、源站异常等）：自动回落后端代理，尽量续播
+          const resume = manifestParsed && video.currentTime > 1 ? video.currentTime : 0
+          console.log('[播放器] 直连源站失败，回落后端代理')
           closeHls()
-          playerError.value = '视频加载失败，请重试或切换外部播放'
-          break
-      }
+          startHlsPlayer(video, rawUrl, { preferDirect: false, resumeTime: resume }, attempt)
+        } else if (data.details === 'manifestLoadError') {
+          playerLoading.value = false
+          // 内置播放器加载 m3u8 失败，自动切换到 iframe 模式兜底
+          console.log('[播放器] 内置 hls.js 失败，切换到 iframe 模式')
+          switchToIframePlayer(rawUrl)
+        } else {
+          playerLoading.value = false
+          playerError.value = '网络错误，视频加载失败，请重试或切换外部播放'
+        }
+        break
+      case Hls.ErrorTypes.MEDIA_ERROR:
+        hlsInstance.recoverMediaError()
+        playerError.value = '媒体解码错误，正在尝试恢复...'
+        break
+      default:
+        playerLoading.value = false
+        closeHls()
+        playerError.value = '视频加载失败，请重试或切换外部播放'
+        break
     }
   })
-}
-
-async function initNativeHls(video, url) {
-  // 统一走后端代理，避免浏览器端 CORS 跨域及 blob URL 相对路径歧义
-  video.src = `/staticTool/api/video-parse/hls-proxy?url=${encodeURIComponent(url)}`
-  video.addEventListener('loadedmetadata', () => {
-    playerLoading.value = false
-    video.play().catch(() => {})
-  }, { once: true })
-  video.addEventListener('error', () => {
-    playerLoading.value = false
-    // 原生 HLS 加载失败（常见于安卓浏览器伪支持 HLS 或源站不可达），切到 iframe 兜底
-    console.log('[播放器] 原生 HLS 加载失败，切换到 iframe 模式')
-    switchToIframePlayer(url)
-  }, { once: true })
 }
 
 // ==================== iframe 兜底播放器 ====================
@@ -834,6 +958,8 @@ function createIframePlayerHtml(proxyUrl, rawUrl, origin) {
   const safeProxy = proxyUrl.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$')
   const safeRaw = rawUrl.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$')
   const safeOrigin = origin.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$')
+  // 改用本地同源 hls.js，避免 cdn.jsdelivr.net 在国内被拦截导致 iframe 兜底失效
+  const hlsSrc = /^https?:/i.test(hlsMinUrl) ? hlsMinUrl : `${origin}${hlsMinUrl}`
   return `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -841,7 +967,7 @@ function createIframePlayerHtml(proxyUrl, rawUrl, origin) {
 <body>
 <video id="v" controls autoplay playsinline></video>
 <div id="err"><p>⚠️ 视频加载失败</p><button onclick="tryProxy()">通过代理重试</button><button class="alt" onclick="tryDirect()">直接加载</button><button class="alt" onclick="location.reload()">刷新</button></div>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"><\\/script>
+<script src="${hlsSrc}"><\/script>
 <script>
 var proxyUrl=\`${safeProxy}\`;
 var rawUrl=\`${safeRaw}\`;
@@ -864,7 +990,7 @@ function tryLoad(url,onFail){
     document.getElementById('v').onerror=function(){cleanup();if(onFail)onFail()};
     return;
   }
-  h=new Hls({debug:false,maxBufferLength:60,maxMaxBufferLength:120,maxBufferSize:125829120,backBufferLength:30,fragLoadingTimeOut:30000,fragLoadingMaxRetry:6,fragLoadingRetryDelay:1000,levelLoadingTimeOut:15000,levelLoadingMaxRetry:6,manifestLoadingTimeOut:15000,abrEwmaDefaultEstimate:5000000,abrBandWidthFactor:0.85,abrBandWidthUpFactor:0.9});
+  h=new Hls({debug:false,maxBufferLength:60,maxMaxBufferLength:120,maxBufferSize:125829120,backBufferLength:30,fragLoadingTimeOut:15000,fragLoadingMaxRetry:4,fragLoadingRetryDelay:500,levelLoadingTimeOut:10000,levelLoadingMaxRetry:3,manifestLoadingTimeOut:10000,manifestLoadingMaxRetry:3,startFragPrefetch:true,testBandwidth:false,capLevelToPlayerSize:true,abrEwmaDefaultEstimate:2000000,abrBandWidthFactor:0.85,abrBandWidthUpFactor:0.9});
   h.loadSource(url);
   h.attachMedia(document.getElementById('v'));
   h.on(Hls.Events.MANIFEST_PARSED,function(){
@@ -908,7 +1034,7 @@ tryLoad(proxyUrl,function(){
     e('视频加载失败——源站可能开启了反爬保护或链接已失效');
   });
 });
-<\\/script></body></html>`
+<\/script></body></html>`
 }
 
 function switchToIframePlayer(url) {
@@ -972,7 +1098,10 @@ function openExternal() {
 }
 
 function closePlayer() {
+  playAttempt++
   closeHls()
+  clearNativeGuard()
+  clearVideoSource(videoPlayerRef.value)
   if (iframeBlobUrl.value) {
     URL.revokeObjectURL(iframeBlobUrl.value)
     iframeBlobUrl.value = ''
@@ -1001,7 +1130,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  playAttempt++
   closeHls()
+  clearNativeGuard()
+  clearVideoSource(videoPlayerRef.value)
   if (iframeBlobUrl.value) {
     URL.revokeObjectURL(iframeBlobUrl.value)
     iframeBlobUrl.value = ''
