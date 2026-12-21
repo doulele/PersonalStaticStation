@@ -801,25 +801,36 @@ function playUrl(url) {
       return
     }
 
-    // 夸克 / UC：hls.js 的 MSE 播放会被其原生播放器接管并卡在“资源加载中”，
-    // 改为原生 HLS 直连（失败再回落代理）
-    if (isQuarkOrUc()) {
-      playNativeHls(video, url, { viaProxy: false, allowProxyFallback: true })
-      return
-    }
-
+    // 优先走 hls.js（夸克/UC 也先和自带浏览器一样走 hls.js 直连，失败再降级原生 HLS）
     if (Hls.isSupported()) {
       startHlsPlayer(video, url, { preferDirect: true }, attempt)
       return
     }
 
-    // 不支持 MSE/hls.js：尝试原生 HLS（Safari / 部分安卓浏览器），失败切 iframe 兜底
-    playNativeHls(video, url, { viaProxy: false, allowProxyFallback: false, fallbackIframeOnFail: true })
+    // 不支持 MSE/hls.js：尝试原生 HLS（Safari / 部分安卓/夸克浏览器），失败按浏览器各自兜底
+    playNativeHls(video, url, {
+      viaProxy: false,
+      allowProxyFallback: isQuarkOrUc(),
+      fallbackIframeOnFail: !isQuarkOrUc()
+    }, attempt)
   })
 }
 
+// hls.js 彻底失败后的兜底：夸克走原生 HLS（直连→代理），其他浏览器切 iframe 模式
+function fallbackHlsToNativeOrIframe(video, rawUrl, attempt) {
+  if (attempt !== playAttempt) return
+  closeHls()
+  if (isQuarkOrUc()) {
+    console.log('[播放器] 夸克内置 HLS 不可用，改用原生 HLS 直连')
+    playNativeHls(video, rawUrl, { viaProxy: false, allowProxyFallback: true }, attempt)
+  } else {
+    console.log('[播放器] 内置 hls.js 失败，切换到 iframe 模式')
+    switchToIframePlayer(rawUrl)
+  }
+}
+
 // 原生 HLS 播放（不依赖 MSE）：支持直连/代理切换，带超时保护，避免无限“加载中”
-function playNativeHls(video, rawUrl, opts = {}) {
+function playNativeHls(video, rawUrl, opts = {}, attempt = playAttempt) {
   const { viaProxy = false, allowProxyFallback = false, fallbackIframeOnFail = false } = opts
   closeHls()
   clearNativeGuard()
@@ -830,17 +841,19 @@ function playNativeHls(video, rawUrl, opts = {}) {
   const targetUrl = useProxy ? toProxyPlayUrl(rawUrl) : rawUrl
 
   const onLoaded = () => {
+    if (attempt !== playAttempt) return
     clearNativeGuard()
     playerLoading.value = false
     video.play().catch(() => {})
   }
   const onFail = () => {
+    if (attempt !== playAttempt) return
     clearNativeGuard()
     video.removeEventListener('loadedmetadata', onLoaded)
     video.removeEventListener('error', onFail)
     if (!useProxy && allowProxyFallback) {
       console.log('[播放器] 原生 HLS 直连失败，回落代理')
-      playNativeHls(video, rawUrl, { viaProxy: true, allowProxyFallback: false, fallbackIframeOnFail })
+      playNativeHls(video, rawUrl, { viaProxy: true, allowProxyFallback: false, fallbackIframeOnFail }, attempt)
       return
     }
     playerLoading.value = false
@@ -858,7 +871,7 @@ function playNativeHls(video, rawUrl, opts = {}) {
   video.src = targetUrl
   // 部分浏览器（如夸克）卡住时既不触发 error 也不触发 loadedmetadata，加超时兜底
   nativeGuardTimer = setTimeout(() => {
-    if (playerLoading.value) onFail()
+    if (attempt === playAttempt && playerLoading.value) onFail()
   }, 12000)
 }
 
@@ -907,8 +920,21 @@ async function startHlsPlayer(video, rawUrl, opts = {}, attempt = playAttempt) {
   hlsInstance.attachMedia(video)
 
   let manifestParsed = false
+  let mediaRecoveryCount = 0
+  // 起播看门狗：部分浏览器（如夸克）可能既不报错也不解析完成，超时后切换兜底链路
+  const manifestTimer = setTimeout(() => {
+    if (attempt !== playAttempt || manifestParsed) return
+    console.warn('[播放器] hls.js 起播超时，切换兜底链路')
+    if (useDirect && !isQuarkOrUc()) {
+      closeHls()
+      startHlsPlayer(video, rawUrl, { preferDirect: false, resumeTime: 0 }, attempt)
+    } else {
+      fallbackHlsToNativeOrIframe(video, rawUrl, attempt)
+    }
+  }, 15000)
   hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
     if (attempt !== playAttempt) return
+    clearTimeout(manifestTimer)
     manifestParsed = true
     playerLoading.value = false
     if (resumeTime > 0) {
@@ -918,6 +944,7 @@ async function startHlsPlayer(video, rawUrl, opts = {}, attempt = playAttempt) {
   })
   hlsInstance.on(Hls.Events.ERROR, (event, data) => {
     if (attempt !== playAttempt || !data.fatal) return
+    clearTimeout(manifestTimer)
     console.error('[hls.js fatal]', data.type, data.details, data)
     switch (data.type) {
       case Hls.ErrorTypes.NETWORK_ERROR:
@@ -929,22 +956,30 @@ async function startHlsPlayer(video, rawUrl, opts = {}, attempt = playAttempt) {
           startHlsPlayer(video, rawUrl, { preferDirect: false, resumeTime: resume }, attempt)
         } else if (data.details === 'manifestLoadError') {
           playerLoading.value = false
-          // 内置播放器加载 m3u8 失败，自动切换到 iframe 模式兜底
-          console.log('[播放器] 内置 hls.js 失败，切换到 iframe 模式')
-          switchToIframePlayer(rawUrl)
+          fallbackHlsToNativeOrIframe(video, rawUrl, attempt)
         } else {
           playerLoading.value = false
           playerError.value = '网络错误，视频加载失败，请重试或切换外部播放'
         }
         break
       case Hls.ErrorTypes.MEDIA_ERROR:
-        hlsInstance.recoverMediaError()
-        playerError.value = '媒体解码错误，正在尝试恢复...'
+        mediaRecoveryCount++
+        if (mediaRecoveryCount > 3) {
+          playerLoading.value = false
+          fallbackHlsToNativeOrIframe(video, rawUrl, attempt)
+        } else {
+          hlsInstance.recoverMediaError()
+          playerError.value = '媒体解码错误，正在尝试恢复...'
+        }
         break
       default:
         playerLoading.value = false
-        closeHls()
-        playerError.value = '视频加载失败，请重试或切换外部播放'
+        if (isQuarkOrUc()) {
+          fallbackHlsToNativeOrIframe(video, rawUrl, attempt)
+        } else {
+          closeHls()
+          playerError.value = '视频加载失败，请重试或切换外部播放'
+        }
         break
     }
   })
