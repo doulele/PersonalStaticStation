@@ -220,7 +220,7 @@ import { ref, computed, reactive } from 'vue'
 import { useStore } from 'vuex'
 import { useSwipeDelete } from '../../composables/useSwipeDelete.js'
 import { ElMessage } from 'element-plus'
-import { Search, Plus } from '@element-plus/icons-vue'
+import { Search, Plus, HomeFilled, Delete, Check } from '@element-plus/icons-vue'
 
 const store = useStore()
 const API_BASE = '/staticTool/api/travel'

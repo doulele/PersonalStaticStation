@@ -31,7 +31,7 @@
             <el-icon><Share /></el-icon>
           </el-button>
           <el-button circle size="small" @click.stop="$emit('archive', file)" :title="file.isColdStorage ? '取消冷存储' : '冷存储'">
-            <el-icon><component :is="file.isColdStorage ? 'Sunny' : 'Moon'" /></el-icon>
+            <el-icon><component :is="file.isColdStorage ? Sunny : Moon" /></el-icon>
           </el-button>
           <el-button circle size="small" type="danger" @click.stop="$emit('delete', file)" title="删除">
             <el-icon><Delete /></el-icon>

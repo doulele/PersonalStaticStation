@@ -1,10 +1,21 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import basicSsl from '@vitejs/plugin-basic-ssl'
+import Components from 'unplugin-vue-components/vite'
+import AutoImport from 'unplugin-auto-import/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { resolve } from 'path'
 
 export default defineConfig({
-  plugins: [basicSsl(), vue()],
+  plugins: [
+    basicSsl(),
+    vue(),
+    AutoImport({ dts: false, resolvers: [ElementPlusResolver()] }),
+    Components({
+      dirs: [],
+      resolvers: [ElementPlusResolver({ importStyle: 'css', directives: true })]
+    })
+  ],
   base: '/staticTool/',
   resolve: {
     alias: {

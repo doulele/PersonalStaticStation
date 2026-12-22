@@ -1,7 +1,11 @@
 import { createApp } from 'vue'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+// Element Plus 改为按需引入（见 vite.config.js 的 ElementPlusResolver）。
+// 这里只保留解析器覆盖不到的全局样式：CSS 变量 + 函数式 API / 指令样式。
+import 'element-plus/theme-chalk/base.css'
+import 'element-plus/theme-chalk/el-message.css'
+import 'element-plus/theme-chalk/el-message-box.css'
+import 'element-plus/theme-chalk/el-notification.css'
+import 'element-plus/theme-chalk/el-loading.css'
 import App from './App.vue'
 import router from './router'
 import store from './store'
@@ -48,11 +52,6 @@ if (import.meta.env.DEV) {
 
 const app = createApp(App)
 
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
-}
-
-app.use(ElementPlus)
 app.use(router)
 app.use(store)
 app.mount('#app')

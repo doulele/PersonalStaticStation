@@ -13,6 +13,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { MapLocation } from '@element-plus/icons-vue'
 
 const props = defineProps({
   center: { type: Array, default: () => [116.397155, 39.916345] },

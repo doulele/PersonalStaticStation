@@ -183,6 +183,7 @@ import { useStore } from 'vuex'
 import draggable from 'vuedraggable'
 import { useSwipeDelete } from '../../composables/useSwipeDelete.js'
 import { ElMessage } from 'element-plus'
+import { Flag, Search, Plus, Delete, Rank } from '@element-plus/icons-vue'
 
 const store = useStore()
 

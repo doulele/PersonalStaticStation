@@ -185,7 +185,7 @@ import { useStore } from 'vuex'
 import draggable from 'vuedraggable'
 import { useSwipeDelete } from '../../composables/useSwipeDelete.js'
 import { ElMessage } from 'element-plus'
-import { Search, Plus } from '@element-plus/icons-vue'
+import { Search, Plus, KnifeFork, Delete, Rank } from '@element-plus/icons-vue'
 
 const store = useStore()
 const API_BASE = '/staticTool/api/travel'

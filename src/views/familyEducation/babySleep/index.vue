@@ -504,8 +504,8 @@ import {
   Cloudy, WindPower, Promotion, Film, Bell, Umbrella, Ship, Watch, Collection,
   Timer, ArrowDown, User, Plus, Upload, Clock, Loading, Lock, Refresh,
   Sort, Search, Close, Lightning, Pouring, Van,
-  Edit, Delete
-} from '@element-plus/icons-vue'
+  Edit, Delete, DArrowLeft, DArrowRight
+  } from '@element-plus/icons-vue'
 
 // ==================== 常量 ====================
 const API_BASE = '/staticTool/api/family'

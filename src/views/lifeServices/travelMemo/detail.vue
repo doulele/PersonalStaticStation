@@ -251,7 +251,7 @@
       <!-- ========== 底部固定操作栏 ========== -->
       <div class="bottom-bar">
         <el-button v-if="canEdit" class="bottom-btn check-all-btn" @click="toggleAll">
-          <el-icon><component :is="allChecked ? 'Close' : 'Select'" /></el-icon>
+          <el-icon><component :is="allChecked ? Close : Select" /></el-icon>
           {{ allChecked ? '取消' : '全选' }}
         </el-button>
         <el-button v-if="canEdit" class="bottom-btn reset-btn" @click="clearAllItems">
